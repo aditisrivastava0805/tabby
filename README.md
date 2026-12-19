@@ -1,200 +1,327 @@
-# Tabby: a Group Bill Splitter on a Crash-Resilient Payment Requester
+# Tabby
 
-A group bill splitter: it reads an event (one or more shared receipts), computes each
-person's exact share in integer cents, and works out the fewest payments that settle
-everyone to zero. A runner then sends each payment request to a mock payment service,
-exactly once, even if the runner crashes mid-send. It does this with idempotency keys:
-the runner saves a key before sending and reuses it on retry, and the service
-deduplicates by that key.
+**Split a group's bills to the cent, then send each friend exactly one payment request,
+even if the sender crashes halfway.**
 
-On top of that core sits a web app: friends create groups, add outings and receipts,
-see who owes what across outings, approve the split, and send the payment requests.
-The same guarantee holds one layer up: a double-click, a refresh or a retried request
-on Approve never creates a second settle-up or asks anyone twice.
+A Flask + React app on a crash-safe Python core. Mock payments only: nothing real is
+charged or sent.
+
+![The Sushi crew group hub: Alex is owed $110.88 across 2 open outings, and 6 payments settle everything instead of 8](docs/images/hub.png)
+
+- **Exactly-once payment requests.** Every request carries an idempotency key that the
+  sender saves *before* sending and reuses on every retry; the payment service
+  deduplicates by that key. That's at-least-once delivery plus dedup, and neither side
+  manages it alone. It's proven by killing the sender at the worst possible moment, and
+  by a negative control that shows the duplicate appearing when dedup is switched off.
+- **Exact money.** Integer cents and exact fractions, rounded once, so every cent is
+  accounted for and everyone ends at exactly zero, settled with the fewest possible
+  payments.
+- **The same guarantee one layer up.** A double-clicked, refreshed or retried
+  **Approve** creates one settle-up, and nobody is asked twice.
+
+[Quick start](#quick-start) · [How exactly-once works](#how-exactly-once-works) ·
+[The money](#the-money) · [Walkthrough (DEMO.md)](DEMO.md)
+
+## See it work
+
+Friends add an outing, see what everyone owes across outings, and settle up. Here the
+sender is made to crash on payment 3 of 6, right after the service recorded it, then
+resumed. These screenshots are made by `npm run screenshots` (in `frontend/`) from a
+fresh `--demo` app.
+
+| | |
+|---|---|
+| ![Step 4 of adding an outing: tap who had each item on the sushi receipt](docs/images/add-outing.png) | ![The Approve screen: 6 payments, with the demo crash set to payment 3](docs/images/approve-crash.png) |
+| **1. Add an outing.** Type the receipt or import a sample, check it against the printed total, then tap who had what. | **2. Approve.** 6 payments cover both outings. In demo mode you can choose a payment to crash on. |
+| ![Sending stopped: 2 of 6 delivered, Drew's request not confirmed, Resume](docs/images/status-interrupted.png) | ![Everyone's been asked: 6 of 6 requests delivered](docs/images/status-done.png) |
+| **3. Crash.** The service recorded Drew's request, but the sender died before writing that down: "Not confirmed". | **4. Resume.** The retry reuses Drew's key, the service replays its saved answer, and all 6 are delivered. |
+| ![The payment service's inbox: Dedup ON, 6 payment requests, Alex received 6 requests](docs/images/inbox.png) | |
+| **5. The independent witness.** The service's own read-only inbox: 6 requests, one per person, none marked DUPLICATE. | |
+
+On a phone (375 px), the main action stays under your thumb:
+
+<p>
+  <img src="docs/images/phone-hub.png" width="250" alt="The group hub on a phone">
+  <img src="docs/images/phone-interrupted.png" width="250" alt="The interrupted settle-up on a phone, with Resume pinned to the bottom">
+</p>
 
 ## Quick start
 
-Walkthrough: [DEMO.md](DEMO.md), a click-by-click tour with numbers you can check.
-
-You need Python 3.14 (tested with 3.14.5). Node is **not** needed to run the app.
+You need Python 3.12 or newer (tested on 3.12 and 3.14). Node is **not** needed to run
+the app: the built frontend (`frontend/dist`) is committed.
 
 ```
-git clone https://github.com/aditisrivastava0805/agentic-final-proposal.git
-cd agentic-final-proposal
-python3 -m venv .venv
+git clone https://github.com/aditisrivastava0805/tabby.git
+cd tabby
+python3.14 -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/python app.py              # then open http://127.0.0.1:8000
+.venv/bin/python app.py
 ```
 
-That one command runs everything: the Flask app on port 8000, and the mock payment
-service (`service.py`) as a subprocess on port 8001. Stop both with Ctrl-C. The
-startup lines print the app address, the inbox address, and where the service log is.
+Then open **http://127.0.0.1:8000**. That one command runs the Flask app on port 8000
+and the mock payment service (`service.py`) as a subprocess on port 8001; Ctrl-C stops
+both. Use whichever `python3.x` you have (3.12 or newer). On macOS, a plain `python3`
+may be the system's 3.9.
 
-Pick who you are ("Viewing as"), open a group, add an outing, and settle up:
+Pick who you are (**Viewing as**: a demo picker for the seeded people, not a login),
+open a group, add an outing and settle up. [DEMO.md](DEMO.md) is a 20-minute,
+click-by-click tour where every number can be checked against a fixture.
 
-- **Add an outing** is a 5-step flow: group, receipt (typed, scanned, or one of the
-  hand-checked sample receipts), a check against the printed total, who had what,
-  then review and Save. The draft survives a page refresh.
-- **Scan a receipt** (macOS only): on the receipt step, **Scan receipt** reads a
-  photo with Apple Vision on your Mac, free and with no key, and fills in the items,
-  tax, tip and total. It warns when the numbers don't add up and never corrects them,
-  so check it over. The photo is never saved. On other systems the button is hidden.
-- **The group hub** shows everyone's balance across the group's open outings and the
-  fewest payments that would settle them (for example "6 payments instead of 8").
-- **Settle up** locks those outings and sends each payment request through
-  `runner.py` to the mock service. The status page shows each request live, with
-  Resume if sending was interrupted. Each friend's requests show up on the service's
-  read-only inbox page (`http://127.0.0.1:8001/inbox`).
-- **After a settle-up** the app says "Everyone's been asked", not "All square":
-  it sends requests, and paying happens outside the app.
-
-## Options
-
-| Command | What it does |
+| Option | What it does |
 |---|---|
-| `.venv/bin/python app.py` | Start the app (8000) and the payment service (8001) |
-| `.venv/bin/python app.py --reset` | First delete all app data, the inbox and every run, then reseed the demo people and groups |
-| `.venv/bin/python app.py --demo` | Also show "crash on payment K" on the settle-up screen and the runner's log on the status page |
-| `.venv/bin/python app.py --reset --demo` | A clean start for the walkthrough ([DEMO.md](DEMO.md)) |
-| `.venv/bin/python app.py --demo-slow` | `--demo`, plus the payment service answers 2 s after recording each request, so `pkill -9 -f runner.py` mid-send is a real crash in window C (walkthrough: [DEMO.md](DEMO.md), section 7) |
-| `--port N` | App port (default 8000) |
-| `--service-port N` | Payment service port (default 8001; a free port is picked if it's taken, and printed) |
-| `--host 0.0.0.0` | Listen on your network, to open the app from a phone at `http://<your LAN IP>:8000` |
+| `--demo` | Adds "crash on payment K" to the Approve screen, shows the sender's log on the status page, and adds a seeded **Roommates** group with three months of sample history |
+| `--demo-slow` | `--demo`, plus the service waits 2 s after recording each request before answering, so `pkill -9 -f runner.py` mid-send is a real kill in the worst window |
+| `--reset` | Deletes all app data, the service's inbox and every run, then reseeds |
+| `--port N` / `--service-port N` | App port (default 8000) / service port (default 8001; a free port if taken, printed at startup) |
+| `--host 0.0.0.0` | Listen on your network, to open the app from a phone |
 
-`--demo` (and `--demo-slow`) also adds a **Roommates** group: seeded sample data (fake names, nine outings with three past settle-ups that were never sent), so the group hub's insights and awards have history to show.
-
-Crash injection is off unless you pass `--demo`; without it the app removes any
-`CRASH_AT` / `CRASH_ON_STEP` variables from the runner's environment.
+Crash injection is off unless you pass `--demo`: without it, the app removes any
+`CRASH_AT` / `CRASH_ON_STEP` variables from the sender's environment.
 
 Everything the app stores lives in `data/` (git-ignored):
 
 | File | What it is |
 |---|---|
 | `data/app.db` | Groups, people, outings, receipts, settle-ups |
-| `data/service.db` | The mock payment service's requests and idempotency keys |
+| `data/service.db` | The mock service's payment requests and idempotency keys |
 | `data/service.log` | The service's output, including its `REPLAY key=...` lines |
-| `data/runs/` | One runner database, event file and log per settle-up |
+| `data/runs/` | One sender database, event file and log per settle-up |
 
-The demo people are Alex, Blair, Bob, Cam, Casey, Drew, Emery, Finley, Gray, Harper,
-Indy and Jordan, in three groups: Sushi crew, Weekend trip and Pizza night. "Viewing as"
-is a demo picker, not a login.
+Also in the app: editing and deleting open outings, Mark as paid, saved splits, a
+copy-to-group-chat summary, an activity feed, insights and awards, and receipt scanning
+on macOS.
+
+## How exactly-once works
+
+```mermaid
+flowchart LR
+  B["Browser (React)"] -->|"JSON"| A["Flask API (app.py)"]
+  A -->|"shares, balances, fewest payments"| S["split.py"]
+  A -->|"starts a subprocess per settle-up"| R["runner.py (the sender)"]
+  R -->|"POST /payment-requests + Idempotency-Key"| M["service.py (mock payment service)"]
+  M --> I["/inbox (read-only page)"]
+  A --- DB1[("data/app.db")]
+  R --- DB2[("data/runs/settle-up-N.db (one per settle-up)")]
+  M --- DB3[("data/service.db")]
+```
+
+The app never splits money itself (every amount comes from `split.py`) and never sends
+a request itself (only `runner.py` does). Each component has its own SQLite file.
+
+**Each payment request is one step**, and the sender handles steps strictly one at a
+time, in order:
+
+1. In one transaction: mark the step `IN_PROGRESS` and save a new random key.
+2. Send the request with that key.
+3. The service records the request and the key (with its response) in one transaction,
+   and commits before answering.
+4. The sender saves the response and marks the step `COMPLETED`.
+
+**The sender can die between any two of these.** There are four places, called windows:
+
+| Window | Sender crashed... | Sender's database says | Request recorded? | On restart |
+|---|---|---|---|---|
+| A | before step 1 | `PENDING`, no key | No | Start the step normally |
+| B | after step 1, before the request arrives | `IN_PROGRESS`, key T | No | Retry with T: the service records it for the first time |
+| **C** | **after the service recorded it, before step 4** | `IN_PROGRESS`, key T | **Yes** | Retry with T: the service returns its saved response |
+| D | after step 4 | `COMPLETED` | Yes | Skip it |
+
+- **Window C is the one that matters.** The request was recorded, but the sender never
+  wrote that down. A naive retry would ask Drew for $21.22 twice. A demo that crashes
+  *after* step 4 (window D) proves only checkpointing.
+- **B and C look identical to the sender**: `IN_PROGRESS` with key T, either way. It
+  can't know whether the request arrived, so it always retries with the same key. That's
+  safe in both cases: in B the service records the request for the first time, and in C
+  it sees a key it already knows and replays the saved answer. It never generates a new
+  key for a step that has started.
+- **The retry sends the stored request**, the copy in the sender's database, never a
+  recomputed one. If the event's payments no longer match what was stored, the sender
+  refuses to start.
+- **Crashes are real.** The crash is `os._exit(7)` at a named point (`CRASH_AT`,
+  `CRASH_ON_STEP`), which skips all cleanup like a real kill, and the tests run the
+  sender as a separate process.
+- **The negative control.** The same window-C crash against `service.py --no-dedup`
+  (deduplication off) gives a duplicate request. That shows the "no duplicate" result
+  comes from the key plus the service's dedup, not from luck or timing.
+
+| Claim | Proven by |
+|---|---|
+| Window C: after resume, one request per payment, and one `REPLAY` line | [tests/test_crash.py](tests/test_crash.py) `test_window_c_resume_does_not_duplicate` |
+| Negative control: the same crash with dedup off gives 4 requests instead of 3 | [tests/test_crash.py](tests/test_crash.py) `test_window_c_without_dedup_duplicates` |
+| Window B: the retry is the first request the service sees | [tests/test_crash.py](tests/test_crash.py) `test_window_b_resume_sends_for_the_first_time` |
+| Windows A and D | [tests/test_crash.py](tests/test_crash.py) `test_window_a_resume_starts_step_normally`, `test_window_d_resume_skips_completed_step` |
+| Window C through the whole app (Approve, crash, Resume): each of the 6 requests once | [tests/test_settle_up.py](tests/test_settle_up.py) `test_crash_in_window_c_then_resume_sends_each_payment_once` |
+| The same through the app with dedup off: 7 requests | [tests/test_settle_up.py](tests/test_settle_up.py) `test_crash_in_window_c_without_dedup_duplicates` |
+| A kill from outside (SIGKILL) while waiting for the answer, then resume | [tests/test_unplanned_crash.py](tests/test_unplanned_crash.py) `test_runner_killed_while_waiting_then_resumed_sends_each_request_once` |
+| A key still deduplicates after the service is killed and restarted | [tests/test_service.py](tests/test_service.py) `test_same_key_across_kill_and_restart_gives_one_payment_request` |
+| A changed event is refused before anything is sent | [tests/test_runner.py](tests/test_runner.py) `test_changed_event_file_is_refused_before_any_request` |
+
+### One layer up: Approve
+
+The Approve screen makes a key when it opens and sends it with Approve. The app database
+has a UNIQUE constraint on that key, and the check and insert run in one `BEGIN
+IMMEDIATE` transaction. A repeat returns the existing settle-up and starts no sender;
+the same key with a different body is refused (422).
+
+| Claim | Proven by |
+|---|---|
+| A double-submitted Approve creates one settle-up and one set of requests | [tests/test_settle_up.py](tests/test_settle_up.py) `test_double_submitted_approve_creates_one_settle_up` |
+| Five concurrent Approves with one key create one settle-up | [tests/test_settle_up.py](tests/test_settle_up.py) `test_concurrent_approves_create_one_settle_up` |
+| The same key with a different body is refused | [tests/test_settle_up.py](tests/test_settle_up.py) `test_same_key_different_body_is_refused` |
+
+### Watch it in a terminal
+
+`./demo.sh` (press Enter at each pause) runs the core alone, with no browser. It splits
+the 7-person sushi bill into 6 requests and crashes the sender in window C on payment 3
+(Drew → Alex, $9.22), twice:
+
+- **Dedup on:** 3 requests at the crash, one `REPLAY` line on resume, **6** at the end.
+- **Dedup off** (the negative control): the same crash and the same retry give **7**,
+  with Drew's two requests marked `DUPLICATE` in the inbox.
+
+## The money
+
+All math is in [split.py](split.py), in integer cents with exact fractions; the browser
+only formats the results. Every number below is copied from a hand-worked fixture.
+
+- **Exact shares, rounded once.** Each person's share is an exact fraction, summed
+  across the whole event, then rounded to cents once, by largest remainder (ties broken
+  alphabetically). The shares add up to the total exactly, to the cent.
+- **Tax and tip in proportion** to what each person ate, after discounts. A discount is
+  a negative-price item.
+- **The fewest payments, by exact search.** The search splits the people into as many
+  groups that sum to zero as possible, since a group of m people settles in m − 1
+  payments. It's exponential, so a group is capped at 10 people.
+
+**One receipt: [tests/fixtures/sushi_dinner.json](tests/fixtures/sushi_dinner.json).**
+A real 7-person bill (names changed), paid by Alex: items with a −$17.00 BOGO discount,
+tax $8.26 and tip $23.40. Expected shares:
+
+| Alex | Blair | Casey | Drew | Emery | Finley | Gray |
+|---|---|---|---|---|---|---|
+| $8.78 | $28.53 | $31.16 | $9.22 | $17.99 | $17.99 | $17.99 |
+
+That's 6 payments, each to Alex. The arithmetic for one share, from the walkthrough:
+Drew's $7.00 roll is 7% of the $100.00 of food after the discount, so Drew also pays 7%
+of the $31.66 in tax and tip ($2.2162), giving $9.22.
+
+**Two outings, netted:
+[tests/fixtures/groups/group_two_outings.json](tests/fixtures/groups/group_two_outings.json).**
+The same sushi bill plus late-night tacos: Casey paid $36.00, split evenly by Alex,
+Casey and Drew. Settled one outing at a time, that's **8** payments
+(`payments_if_settled_separately_count`). Netted across both, Casey's $12.00 taco credit
+cancels most of her $31.16 sushi share, so she pays Alex **$7.16** once, instead of two
+payments going opposite ways. That makes **6** payments in all: Blair $28.53, Casey $7.16,
+Drew $21.22, and Emery, Finley and Gray $17.99 each, all to Alex, who is owed $110.88.
+
+**Fewest, not just few:
+[tests/fixtures/greedy_loses.json](tests/fixtures/greedy_loses.json)** is a case where
+the obvious greedy method (largest debtor pays largest creditor) needs 4 payments and
+the exact search finds 3.
+
+| Claim | Proven by |
+|---|---|
+| Every fixture's shares and payments match the hand-worked answer exactly | [tests/test_split.py](tests/test_split.py) `test_fixture_shares_match`, `test_fixture_payments_match` |
+| Shares add up to the total; everyone ends at zero | [tests/test_split.py](tests/test_split.py) `test_fixture_invariants` |
+| 300 seeded random events: zero balances, and as few payments as an independent brute force | [tests/test_split.py](tests/test_split.py) `test_random_events_settle_with_the_exact_minimum` |
+| Greedy needs more payments than the minimum | [tests/test_split.py](tests/test_split.py) `test_greedy_uses_more_payments_than_the_minimum` |
+| The same event always gives byte-identical output | [tests/test_split.py](tests/test_split.py) `test_same_event_gives_byte_identical_output` |
+| The sushi bill entered through the app's API gives exactly the fixture's shares | [tests/test_app.py](tests/test_app.py) `test_sushi_fixture_through_api_gives_exact_shares` |
+| The two outings through the API give exactly the fixture's balances and 6 payments | [tests/test_balances.py](tests/test_balances.py) `test_group_fixture_through_api_gives_exact_balances_and_payments` |
 
 ## Tests
 
 ```
-.venv/bin/python -m pytest                  # all Python tests: phase 1 core and the web app API
-.venv/bin/python -m pytest tests/test_split.py -v   # just the split engine, against the hand-checked fixtures
+.venv/bin/python -m pytest
 ```
 
-Scanning accuracy against hand-labeled receipts (`tests/fixtures/scans/receipts/`):
+The crash tests start the service and the sender as real subprocesses. They crash the
+sender with `os._exit(7)` at a named point, or kill it with SIGKILL, then count requests
+by reading the service's SQLite file directly. The full run takes about 30 seconds.
 
-```
-.venv/bin/python scan_eval.py            # counts per field, including "silently wrong"
-.venv/bin/python scan_eval.py --details  # which fields were wrong on each receipt
-```
-
-The crash tests start the runner and the service as real subprocesses and kill them
-for real; the full run takes about 25 seconds.
-
-The frontend has its own tests (vitest), which need Node 24 and npm:
+The frontend tests (vitest) and the phone check need Node (tested with 24.15.0):
 
 ```
 cd frontend
 npm install
-npm test        # money parsing and formatting, request bodies, client keys, draft storage,
-                # status words, avatar colors, confetti physics and the celebration component
+npm test
+npm run check:phone
 ```
 
-Most frontend tests are plain functions. The celebration tests render the real React
-component in `jsdom`, a test-only dependency that isn't part of the built app.
+`npm run check:phone` starts its own `app.py --demo` on ports 8100/8101 with a
+throwaway data folder. It walks every page at 375 px (as a touch phone) and 1280 px in
+your installed Google Chrome, and fails on sideways scrolling, anything cut off, or a
+tap target under 44 px. `.venv/bin/python scan_eval.py` scores receipt scanning against
+hand-labeled receipts.
 
-## Changing the frontend
+To change the frontend: `npm run dev` (http://localhost:5173, with `/api` going to Flask
+on 8000), then `npm run build`, and commit `frontend/dist` with the source change.
 
-The built frontend in `frontend/dist` is committed, so Flask serves it without Node.
-Only to change it:
+## How it was built
 
-```
-cd frontend
-npm install
-npm run dev     # http://localhost:5173, reloads on save; /api goes to Flask on 8000
-npm run build   # rewrite frontend/dist; commit it with the source change
-```
+Tabby was built with Claude Code under written rules: one milestone at a time, a plan
+approved before any code, hand-worked fixtures I wrote as the source of truth for
+money, and every design choice recorded (over 140 numbered decisions in
+[CLAUDE.md](CLAUDE.md)), with a dated [engineering log](docs/engineering-log.md). It
+began as a class project, a crash-resilient task runner that became the payment
+requester for a bill splitter, and the graded version is tag `final-submission`.
 
-## Terminal demo (phase 1)
+**One bug, caught before it shipped.** The mock service was first a single-threaded
+server. With a browser holding an idle connection open to the inbox page, the sender's
+next POST waited behind it until the sender's 5-second timeout, and `demo.sh` stopped
+with `DEMO FAILED: expected exit code 7, got 3`
+(before: [terminal](docs/evidence/debug-before-single-threaded.png),
+[browser](docs/evidence/debug-before-browser.png)). The fix was a threaded service,
+with the sender still strictly sequential (after:
+[terminal](docs/evidence/debug-after-threaded.png),
+[browser](docs/evidence/debug-after-browser.png)).
+[tests/test_inbox.py](tests/test_inbox.py) `test_idle_connection_does_not_block_a_post`
+failed against the old server and passes on the threaded one.
 
-The core also has a scripted terminal demo, which includes the negative control
-(deduplication switched off):
+Another catch came at planning time: a UNIQUE key column on the service's effects table
+would have made the negative control impossible, since with dedup off the same key must
+be able to produce two requests. That's why the service has two tables:
+`payment_requests` for the effects, and `idempotency_keys` for the uniqueness and the
+saved responses.
 
-```
-./demo.sh                # pauses before each step; press Enter to continue
-./demo.sh --keep         # keep the databases and logs, and print where they are
-./demo.sh --port 9000    # use another port (or DEMO_PORT=9000 ./demo.sh)
-```
+## Limitations
 
-It splits `tests/fixtures/sushi_dinner.json` (one bill, 7 people, paid by Alex)
-into 6 payment requests, then runs two rounds:
+- **Mock payments only.** The service stands in for something like Venmo. The app sends
+  payment *requests*; it never moves money, and people mark requests paid themselves.
+- **Viewing as isn't login.** Anyone can pick any name. The membership check on changes
+  stops honest mistakes, not someone pretending to be a member. Real login is planned.
+- **Receipt scanning needs macOS** (Apple Vision, on your machine; the photo isn't
+  saved). Elsewhere the button is hidden.
+- **At most 10 people** per group settle-up, because the exact fewest-payments search is
+  exponential.
+- **Process crashes only.** Recovery relies on SQLite keeping each commit. Power loss,
+  a corrupted disk or a deleted database file are out of scope.
+- **One sender per run database**, and keys are kept forever (a real service expires
+  them, which reopens the duplicate window).
+- **Items are split equally** among the people who shared them, and **names are
+  identities**: two different people called Alex are one person.
+- **The inbox links don't open from a phone**: the service listens only on
+  `127.0.0.1`.
 
-1. **Dedup on.** The runner crashes in **window C** on payment 3 (Drew -> Alex,
-   $9.22): the service has recorded the request, but the runner dies before writing
-   that down. The service shows 3 requests. On resume, the runner retries with the
-   same idempotency key, the service logs one `REPLAY` line, and the final count is
-   **6**, one per payment.
-2. **Dedup off** (`--no-dedup`, the negative control). Same crash, same retry. The
-   final count is **7**: Drew is asked twice under the same key.
+## Project layout
 
-Open the inbox at `http://127.0.0.1:8765/inbox` (the script prints the address each
-round; it picks a free port if 8765 is busy). It refreshes every 2 seconds and marks
-a request whose idempotency key was applied more than once `DUPLICATE`. The
-walkthrough, [DEMO.md](DEMO.md), covers both demos step by step.
+| Path | What it is |
+|---|---|
+| [split.py](split.py) | Split engine: a pure function from an event (receipts) to exact shares and the fewest payments |
+| [runner.py](runner.py) | The sender: one step per payment request, its own SQLite file, resume and crash injection |
+| [service.py](service.py) | Mock payment service: deduplicates by `Idempotency-Key`, read-only `/inbox` page, `--no-dedup` |
+| [app.py](app.py) | Flask JSON API; serves the built frontend; starts the service and a sender per settle-up |
+| [store.py](store.py) | The app database: schema, seed data, locking triggers |
+| [settleup.py](settleup.py) | Starts and watches sender subprocesses; reads each run's status |
+| `insights.py`, `summary.py`, `activity.py` | Group insights and awards, copy-to-group-chat text, the activity feed: pure functions |
+| `scan.py`, `scan_parser.py`, `scanners.py`, `scan_eval.py` | Receipt scanning (Apple Vision), its parser and checks, and the accuracy report |
+| [demo.sh](demo.sh) | The terminal demo with the negative control |
+| [frontend/](frontend/) | React + Vite app; `frontend/dist` is the committed build; `scripts/` holds the phone check and the screenshot script |
+| [tests/](tests/) | pytest suite; [tests/fixtures/](tests/fixtures/) holds the hand-worked events and groups |
+| [examples/](examples/) | An example event file for `runner.py --event` |
+| [docs/](docs/) | The [engineering log](docs/engineering-log.md), the [roadmap](docs/process/roadmap.md), README images and debugging evidence |
+| [DEMO.md](DEMO.md), [DESIGN.md](DESIGN.md), [CLAUDE.md](CLAUDE.md) | The walkthrough, the design system, and the project's rules and decisions |
 
-## Components
+## License
 
-- `split.py`: split engine. Pure function from event file to payments: exact shares
-  with fractions, rounded once (largest remainder), exact-minimum settlement (at most
-  10 people), and a greedy baseline for tests.
-- `runner.py`: CLI runner. Stores the payment list and per-step state in its own SQLite
-  file, sends one request at a time, and resumes an `IN_PROGRESS` step with its stored
-  key. Crash injection via `CRASH_AT` / `CRASH_ON_STEP`.
-- `service.py`: mock payment service with its own SQLite file. `POST /payment-requests`
-  deduplicates by `Idempotency-Key`; `GET /inbox` is a read-only HTML page listing
-  each person's received requests; `--no-dedup` disables deduplication; `--delay-ms N`
-  (demo only, off by default) waits after recording a request before answering.
-- `app.py`: Flask JSON API and the server for the built frontend. Uses `split.py` for
-  every share, balance and payment, and starts `runner.py` for each settle-up.
-- `store.py`: the app database (`data/app.db`): schema, seed data, locking triggers.
-- `settleup.py`: starts and watches runner subprocesses; reads each run's status.
-- `frontend/`: React + Vite app; `frontend/dist` is the committed build.
-- `tests/`: pytest suite. The runner and service run as real subprocesses, so crashes
-  are real process deaths.
-- `tests/fixtures/`: hand-checked events with expected shares and payments, including
-  `greedy_loses.json`, where greedy needs 4 payments and the minimum is 3.
-
-## Scope changes
-
-- **Original proposal:** a Rust project with a custom binary write-ahead log and a DAG
-  scheduler. After feedback on the proposal it was cut to a Python/SQLite crash-resilient task
-  runner. Rust, hand-rolled log formats, and DAG or concurrent scheduling are now
-  listed as out of scope in `CLAUDE.md`.
-- **Pivot to the bill splitter:** after feedback asking for a more creative,
-  real-world use case, the generic task runner became the payment requester for a
-  group bill splitter. The tag `pivot-bill-split` marks the last pre-pivot commit; the
-  service became a payment-request service and a split engine was added.
-- **Inbox page added:** a read-only `GET /inbox` (Milestone 6). To keep the browser
-  from blocking the runner's POST, the service became multi-threaded; the runner
-  stays strictly sequential.
-- **Phase 2, the web app:** a Flask API and a React frontend on top of the unchanged
-  core (branch `web-app`). The app never splits or rounds money itself (every amount
-  comes from `split.py`) and never sends a request itself (only `runner.py` does). An
-  Approve carries a client key, so a double-click or a retried request creates one
-  settle-up. `service.py` gained one demo-only option, `--delay-ms`, off by default.
-- **Not built:** tracking whether people actually paid (stretch goal S1), actions on the inbox (accept, pay, decline), accounts, real payments,
-  multiple currencies, multiple runners per database, token expiry, and events over
-  10 people. Recovery covers process crashes only, not power loss or disk corruption.
-
-## Evidence
-
-- [docs/engineering-log.md](docs/engineering-log.md): dated log of each milestone, its commit, the owner's
-  decisions and overrides, and bugs found.
-- [docs/evidence/](docs/evidence/): before/after screenshots of the debugging session
-  in which a browser's idle connection stalled the single-threaded service, and the
-  threaded fix.
+MIT. See [LICENSE](LICENSE).

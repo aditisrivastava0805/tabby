@@ -12,10 +12,11 @@ sections 8-9 cover the tests and the limits.
 
 ## 1. Quick start
 
-You need Python 3.14. Node is only needed for the frontend tests (section 8).
+You need Python 3.12 or newer (tested on 3.12 and 3.14). Node is only needed for the
+frontend tests (section 8).
 
 ```
-python3 -m venv .venv
+python3.14 -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python app.py --reset --demo
 ```
@@ -312,7 +313,7 @@ sample settle-ups stay "Sample, never sent" and have no button.
 **Activity** has a line for the settle-up, **Alex settled up (6 requests)** (one line,
 however many times Approve arrived), and one for each mark, saying which side
 recorded it: **Blair marked $28.53 to Alex as paid** (the one who owed),
-**Alex marked $7.16 from Casey paid** (the one being paid back). An Undo is a line
+**Alex marked $7.16 from Casey as paid** (the one being paid back). An Undo is a line
 too ("unmarked"), so the feed never claims something is paid when it isn't. A second
 click on Mark paid adds nothing. `tests/fixtures/groups/group_activity.json` scripts
 14 actions and the 9 lines they should produce.
@@ -465,10 +466,15 @@ inbox (`/inbox`) is the independent witness: it reads the service's own database
 ## 8. Running the tests
 
 ```
-.venv/bin/python -m pytest -q          # 476 tests, about 30 seconds
-cd frontend && npm install && npm test # 205 tests (needs Node)
-npm run check:phone                    # still in frontend/: every page at phone and laptop width (needs Chrome)
+.venv/bin/python -m pytest -q
+cd frontend
+npm install
+npm test
+npm run check:phone
 ```
+
+pytest takes about 30 seconds. `npm test` and `npm run check:phone` need Node, and
+`check:phone` also needs Google Chrome.
 
 `check:phone` starts its own app on ports 8100/8101 with a throwaway data folder, walks
 every page at 375px (as a touch phone) and 1280px in your installed Google Chrome, and

@@ -429,7 +429,7 @@ One at a time, each with its own plan and approval.
 | X2 | Firebase login replacing "Viewing as" | No credentials in the repo; Firebase Auth emulator for local runs; Flask must verify ID tokens on every request; keep "Viewing as" as demo mode when Firebase isn't configured |
 | X3 | Receipt scanning | Needs OCR or a model; recorded replies so tests run offline; labeled receipts and a baseline to compare against |
 
-Current milestone: **none. P1 rebrand and clean up (the name Tabby, MIT license, course material removed, docs/engineering-log.md and docs/process/roadmap.md) is done on `portfolio/p1-cleanup`, awaiting the owner's review.**
+Current milestone: **none. P2 README for a stranger (rewritten README with screenshots from `npm run screenshots`, a Mermaid diagram and claims linked to tests; DEMO.md truth fixes) is done on `portfolio/p2-readme`, awaiting the owner's review.**
 
 Roadmap and per-milestone rules: docs/process/roadmap.md.
 
