@@ -11,10 +11,14 @@ firebase-admin, imported here only when accounts mode starts, so plain runs
 and the container never load it.
 """
 
+import ipaddress
 import time
 
 PROJECT_VAR = "FIREBASE_PROJECT_ID"
 EMULATOR_VAR = "FIREBASE_AUTH_EMULATOR_HOST"   # read by firebase-admin itself
+API_KEY_VAR = "FIREBASE_API_KEY"               # X2 part 2: the browser's web config
+AUTH_DOMAIN_VAR = "FIREBASE_AUTH_DOMAIN"
+EMULATOR_API_KEY = "emulator-api-key"          # the Auth emulator accepts any key
 
 
 class InvalidToken(Exception):
@@ -32,6 +36,51 @@ def project_from_env(env, demo):
     if not project or demo:
         return None
     return project
+
+
+def web_config(env, project_id):
+    """What the browser needs to start Firebase Auth (X2 part 2), for
+    /api/config. None of it is secret (every Firebase web app ships it to the
+    browser), but none of it is committed either: it comes from the
+    environment. With the Auth emulator, the key and domain may be left out,
+    since the emulator accepts anything. Raises ValueError naming what's
+    missing."""
+    emulator = (env.get(EMULATOR_VAR) or "").strip()
+    api_key = (env.get(API_KEY_VAR) or "").strip()
+    domain = (env.get(AUTH_DOMAIN_VAR) or "").strip()
+    if emulator:
+        api_key = api_key or EMULATOR_API_KEY
+        domain = domain or f"{project_id}.firebaseapp.com"
+    missing = [name for name, value in ((API_KEY_VAR, api_key), (AUTH_DOMAIN_VAR, domain))
+               if not value]
+    if missing:
+        raise ValueError(f"Accounts mode needs {' and '.join(missing)} (from the Firebase"
+                         " console's web app config) so the browser can sign in")
+    out = {"firebase": {"apiKey": api_key, "authDomain": domain, "projectId": project_id}}
+    if emulator:
+        out["auth_emulator"] = f"http://{emulator}"
+    return out
+
+
+def is_loopback(host):
+    """True for an address only this machine can reach: localhost, 127.x, ::1."""
+    if host.strip().lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host.strip().strip("[]")).is_loopback
+    except ValueError:
+        return False
+
+
+def emulator_refusal(env, host):
+    """Why accounts mode must not start, or None. With the emulator variable
+    set, firebase-admin accepts unsigned tokens, so anyone who can reach the
+    app could sign in as anyone: only a loopback address is safe."""
+    if not (env.get(EMULATOR_VAR) or "").strip() or is_loopback(host):
+        return None
+    return (f"{EMULATOR_VAR} is set, so the app accepts unsigned emulator tokens; it must"
+            f" listen on 127.0.0.1, localhost or ::1, not {host}. Unset {EMULATOR_VAR}"
+            " on a real server.")
 
 
 def bearer_token(header):

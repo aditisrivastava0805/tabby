@@ -2,6 +2,7 @@
 // that message is what the page shows.
 
 import { useCallback, useEffect, useState } from "react";
+import { authHeaders, getSession, withToken } from "./accounts.js";
 import { readViewerId } from "./viewer.js";
 
 /** Headers for every request. X-Viewer-Id is the "Viewing as" person, so the
@@ -14,16 +15,15 @@ export function requestHeaders(hasBody, viewerId = readViewerId()) {
   return headers;
 }
 
-/** body is sent as JSON; file (a File) is sent as is. */
-export async function api(path, { method = "GET", body, file, signal } = {}) {
+async function send(path, { method = "GET", body, file, signal }, headersFor) {
   let response;
   try {
     response = await fetch(`/api${path}`, {
       method,
       signal,
       headers: file
-        ? { ...requestHeaders(false), "Content-Type": file.type || "application/octet-stream" }
-        : requestHeaders(body !== undefined),
+        ? { ...headersFor(false), "Content-Type": file.type || "application/octet-stream" }
+        : headersFor(body !== undefined),
       body: file ?? (body === undefined ? undefined : JSON.stringify(body)),
     });
   } catch (error) {
@@ -36,7 +36,25 @@ export async function api(path, { method = "GET", body, file, signal } = {}) {
   } catch {
     // not JSON: fall through to the status check
   }
-  if (!response.ok) throw new Error(data?.error ?? `Something went wrong (error ${response.status}).`);
+  return { response, data };
+}
+
+/** body is sent as JSON; file (a File) is sent as is. A failed request throws
+ *  an Error with the API's message, plus its status and body (X2: Finish
+ *  signing up reads suggested_name from a 404). */
+export async function api(path, options = {}) {
+  // X2 part 2: in accounts mode a session is set, and every request carries
+  // the Firebase ID token instead of X-Viewer-Id (accounts.js).
+  const session = getSession();
+  const { response, data } = session
+    ? await withToken(session, (token) => send(path, options, (hasBody) => authHeaders(hasBody, token)))
+    : await send(path, options, (hasBody) => requestHeaders(hasBody));
+  if (!response.ok) {
+    const error = new Error(data?.error ?? `Something went wrong (error ${response.status}).`);
+    error.status = response.status;
+    error.data = data;
+    throw error;
+  }
   return data;
 }
 

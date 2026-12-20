@@ -127,36 +127,65 @@ on macOS.
 ## Accounts (optional)
 
 Off by default: without configuration the app runs exactly as above, with the Viewing
-as picker. Accounts mode adds real accounts on the server, with
+as picker. Accounts mode adds real accounts, with
 [Firebase Authentication](https://firebase.google.com/docs/auth):
 
-- Every API request (except `GET /api/config`) needs `Authorization: Bearer <Firebase ID
-  token>`, verified on the server each time; anything else is 401.
-- You see only your own groups and the people in them. Someone else's group, outing or
+- **In the browser:** a Sign in screen (Continue with Google, or email and password)
+  replaces "Who are you?"; the first time, you pick the name your friends see; Sign out
+  sits in the top bar where Viewing as was. A member's group hub has **Invite friends**,
+  which makes a link (`/join/<token>`, valid for 7 days) to copy into your group chat. A
+  friend who opens it signs in, comes back to the same page and taps Join.
+- **On the server:** every API request (except `GET /api/config`) needs
+  `Authorization: Bearer <Firebase ID token>`, verified each time; anything else is 401.
+  You see only your own groups and the people in them. Someone else's group, outing or
   settle-up answers the same 404 as one that doesn't exist.
-- After signing in, `POST /api/me {"name": ...}` picks the name your friends see. Friends
-  join a group through an invite link (`POST /api/groups/<id>/invites`, then
-  `POST /api/invites/<token>/accept`), valid for 7 days.
-- The `/inbox` page is off (it shows every group's requests).
+- The `/inbox` page and its links are off (the mock inbox shows every group's requests).
 
 | Variable | What it does |
 |---|---|
 | `FIREBASE_PROJECT_ID` | Turns accounts mode on: tokens must come from this Firebase project |
-| `FIREBASE_AUTH_EMULATOR_HOST` | Optional, local runs only: accept tokens from the [Auth emulator](https://firebase.google.com/docs/emulator-suite/connect_auth) (for example `127.0.0.1:9099`). Never set it on a real server |
+| `FIREBASE_API_KEY`, `FIREBASE_AUTH_DOMAIN` | The web app config from the Firebase console (Project settings, Your apps). Not secret (every Firebase web app sends them to the browser), but kept out of the repo: `/api/config` passes them to the browser. Required unless the emulator is used |
+| `FIREBASE_AUTH_EMULATOR_HOST` | Optional, local runs only: use the [Auth emulator](https://firebase.google.com/docs/emulator-suite/connect_auth) (for example `127.0.0.1:9099`) instead of Firebase. The server then accepts unsigned tokens, so the app refuses to start unless it listens on 127.0.0.1, localhost or ::1. Never set it on a real server |
 
 Accounts mode needs one extra package, kept out of `requirements.txt` so the container
-and plain runs stay small (`requirements-dev.txt` includes it, for the tests):
+and plain runs stay small (`requirements-dev.txt` includes it, for the tests).
+
+**Locally, with the Auth emulator** (`firebase-tools` is a frontend devDependency, so
+nothing is installed globally; the Auth emulator runs on Node, no Java needed). `demo-tabby` is a "demo-" project id,
+which Firebase treats as emulator-only: no real project is involved.
 
 ```
 .venv/bin/pip install -r requirements-accounts.txt
+cd frontend
+npx firebase emulators:start --only auth --project demo-tabby
+```
+
+Then, in a second terminal at the repo root:
+
+```
 FIREBASE_PROJECT_ID=demo-tabby FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 .venv/bin/python app.py
 ```
 
+Open http://127.0.0.1:8000, create an account with any email, or use Continue with
+Google (the emulator shows its own stand-in Google window).
+
+**End to end:** `npm run e2e:accounts` in `frontend/` starts the emulator, the app (in
+accounts mode, a throwaway data folder) and Chrome, and walks three people through it:
+Alex signs up, creates a group, adds an outing and makes an invite link; Sam signs up
+from the link and joins; Nova (Google) sees no groups and gets not-found for Alex's
+group; Alex settles up and every request is delivered. It also runs check:phone's
+layout checks on the new screens at 375 and 1280px. CI runs it on every pull request.
+
+**With a real Firebase project** (the owner's step: it needs a Google account): create
+a project, add a web app, enable the Google and Email/Password sign-in providers, add
+your domain to Authentication's authorized domains, then start the app with
+`FIREBASE_PROJECT_ID`, `FIREBASE_API_KEY` and `FIREBASE_AUTH_DOMAIN` set.
+
 No service account or key is needed (verifying ID tokens uses Google's public
 certificates), and none is in the repo. Accounts mode is never on in `--demo`,
-`--demo-slow` or `--public-demo`; startup prints which mode is on. This is part 1, the
-server side; the browser's sign-in screen is part 2, so for now accounts mode is used
-through the API. Decisions 161-169.
+`--demo-slow` or `--public-demo`; startup prints which mode is on. The Firebase SDK is
+loaded only in accounts mode, as its own file, so Viewing-as visitors never download it.
+Decisions 161-176.
 
 ## How exactly-once works
 

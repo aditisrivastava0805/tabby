@@ -1455,3 +1455,38 @@ Approves with one key create one settle-up.
 pytest 536 passed + 10 deselected (511 + 25 new in `tests/test_accounts.py`); slow
 crash-grid tests 10 passed; `crash_grid.py` real 24/24, all six mutants caught; vitest 235
 unchanged (no frontend change). Core files and fixtures unchanged against `origin/main`.
+
+## 2026-12-20: X2 part 2, sign-in in the browser (bce1ffa)
+
+Branch `portfolio/x2-sign-in` (from part 1, now merged as #15). The browser half of
+accounts mode. Viewing-as mode is unchanged: every existing vitest, pytest and
+check:phone page passes as before.
+
+**Built.** `firebase` 13.5.1 (modular `firebase/app` and `firebase/auth`), imported only
+by `frontend/src/firebase.js`, which `Account.jsx` loads with `import()` once
+`/api/config` says accounts: its own 117 KB chunk (34 KB gzip), not preloaded; the main
+chunk went from 345,723 to 358,727 bytes for the new screens. Sign in (Google, or email
+and password), Finish signing up (the suggested name, a 409 shown on the field), Sign out
+in the top bar, Invite friends on a member's hub, and `/join/<token>`. While signed out,
+the URL you opened shows Sign in in place, so an invite link comes back to Join with no
+redirect state. `api()` sends the ID token and no `X-Viewer-Id` when a session is set; a
+401 gets one forced refresh and one retry, then Sign in. On the server,
+`accounts.web_config` (env vars `FIREBASE_API_KEY`, `FIREBASE_AUTH_DOMAIN`) feeds
+`/api/config`, and `accounts.emulator_refusal` stops accounts mode with the emulator
+variable off loopback. `npm run e2e:accounts` (firebase-tools 16.0.1 as a devDependency,
+`frontend/firebase.json`, project `demo-tabby`) and a CI job `e2e-accounts`. Check:phone's
+`audit` moved to `scripts/layout-audit.mjs` so both scripts share it. Decisions 170-176.
+
+**Found while building.** The brief expected the e2e run to need Java, and this Mac has
+none; but the Auth emulator in firebase-tools runs on Node (only Firestore and other
+emulators need Java), so the real end-to-end run, Google popup included, passed here.
+Before finding that, the walk was first run against a small local stand-in for the
+emulator's REST API (not committed), where the real firebase-admin verified its unsigned
+tokens. Approve's preview says "You pay Sam" to Alex, not "Alex pays Sam"; the script
+had the wrong wording until the first run.
+
+pytest 557 passed + 10 deselected (536 + 21 new in `tests/test_sign_in.py`); `crash_grid.py`
+real 24/24, all six mutants caught; vitest 257 (235 + 22 new in `accounts.test.js` and
+`accountScreens.test.js`); check:phone all pages pass; e2e:accounts all 7 steps and 20
+layout checks pass; two builds give identical `dist`. Core files and fixtures unchanged
+against `origin/main`.

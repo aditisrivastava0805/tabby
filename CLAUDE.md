@@ -114,8 +114,8 @@ Roadmap, per-milestone rules and the phase 1-4 history:
 - Rust; non-Python backend code (the frontend is React, decision 46)
 - Multiple runners sharing one database
 - Real payments, real payment providers, or real notifications (SMS, email, push)
-- Real accounts, login or authentication outside X2 (now in scope: X2 part 1 did the
-  server side, decisions 161-169; part 2, the browser sign-in, is next)
+- Real accounts, login or authentication outside X2 (X2 part 1 did the server side,
+  decisions 161-169; part 2 the browser sign-in, decisions 170-176)
 - Receipt scanning (OCR or a model), until milestone X3
 - Multiple currencies
 - Editing an outing after it is part of a settle-up (decision 52)
@@ -255,4 +255,4 @@ App (phase 2):
 - Never change a fixture to make a test pass. A mismatch is reported to the owner.
 - Every milestone ships with its tests. Run the full suite before proposing a commit.
 
-Current milestone: **X2 part 1, accounts on the server (portfolio/x2-auth-backend, stacked on P4), done, awaiting PM audit; X2 part 2 (browser sign-in) is next.**
+Current milestone: **X2 part 2, browser sign-in (portfolio/x2-sign-in), done, awaiting PM audit. After it: the owner's real Firebase project and deploy.**

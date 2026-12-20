@@ -8,3 +8,4 @@ data/
 frontend/node_modules/
 .env
 scan_private/
+firebase-debug.log
