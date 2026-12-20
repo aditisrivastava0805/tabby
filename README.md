@@ -199,9 +199,12 @@ on macOS.
 
 ## Accounts (optional)
 
-Off by default: without configuration the app runs exactly as above, with the Viewing
-as picker. Accounts mode adds real accounts, with
-[Firebase Authentication](https://firebase.google.com/docs/auth):
+From source, accounts are off unless you set `FIREBASE_PROJECT_ID`: `python app.py` runs
+with the Viewing as picker, as in [Quick start](#quick-start). In the Docker image it's
+the other way round: the default mode, `product`, requires accounts and won't start
+without the Firebase settings (`TABBY_MODE=showcase` runs with no accounts). Accounts
+mode signs people in with [Firebase Authentication](https://firebase.google.com/docs/auth),
+against a real Firebase project or, locally, the free Auth emulator:
 
 - **In the browser:** a Sign in screen (Continue with Google, or email and password)
   replaces "Who are you?"; the first time, you pick the name your friends see; Sign out
