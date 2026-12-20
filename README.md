@@ -4,24 +4,49 @@
 
 [![CI](https://github.com/aditisrivastava0805/tabby/actions/workflows/ci.yml/badge.svg)](https://github.com/aditisrivastava0805/tabby/actions/workflows/ci.yml)
 
-**Split a group's bills to the cent, then send each friend exactly one payment request,
-even if the sender crashes halfway.**
+**A bill splitter built like payment infrastructure: kill the sender at any instant and
+every friend still gets exactly one payment request.**
 
-A Flask + React app on a crash-safe Python core. Mock payments only: nothing real is
-charged or sent.
+Tabby splits a group's bills to the cent. Underneath is a fault-tolerant core: a sender
+that writes its intent to disk before every request, a payment service that deduplicates
+by idempotency key, and a test harness that kills the sender, as a real process death,
+at every point of every payment to prove nothing is lost or sent twice. A Flask + React
+app sits on top. Mock payments only: nothing real is charged or sent.
 
 ![The Sushi crew group hub: Alex is owed $110.88 across 2 open outings, and 6 payments settle everything instead of 8](docs/images/hub.png)
 
-- **Exactly-once payment requests.** Every request carries an idempotency key that the
-  sender saves *before* sending and reuses on every retry; the payment service
+### Fault tolerance, proven by killing processes
+
+- **Exactly-once payment requests across crashes.** Every request carries an idempotency
+  key that the sender saves *before* sending and reuses on every retry; the service
   deduplicates by that key. That's at-least-once delivery plus dedup, and neither side
-  manages it alone. It's proven by killing the sender at the worst possible moment, and
-  by a negative control that shows the duplicate appearing when dedup is switched off.
-- **Exact money.** Integer cents and exact fractions, rounded once, so every cent is
-  accounted for and everyone ends at exactly zero, settled with the fewest possible
-  payments.
+  manages it alone. The main test kills the sender in the worst window, after the
+  service recorded the request but before the sender wrote that down, then resumes it:
+  still one request. A negative control runs the same crash with dedup off and shows the
+  duplicate appear.
+- **A crash grid with planted bugs.** [`crash_grid.py`](#crash-grid) crashes the sender
+  at each of the 4 crash windows on each of 6 payments (24 process deaths), resumes
+  every one and checks the service's database: the guarantee holds in 24/24. Then it
+  reruns the grid against 6 deliberately broken copies of the core, and every bug is
+  caught. The three classic duplicate bugs show up only in that worst window, which is
+  why a test that crashes anywhere else proves very little.
+- **Recovery is the normal code path.** There is no separate recovery system: a
+  restarted sender finds the interrupted step and retries it with its stored key. The
+  product server also finishes unfinished settle-ups by itself at every start, and its
+  nightly backup is taken with everything stopped, so restoring one can't duplicate a
+  request.
 - **The same guarantee one layer up.** A double-clicked, refreshed or retried
-  **Approve** creates one settle-up, and nobody is asked twice.
+  **Approve** creates one settle-up, even with five arriving at once, and nobody is
+  asked twice.
+- **All of it in CI.** Every push runs the crash tests as real subprocesses, the full
+  crash grid, the Python and frontend suites, phone-layout checks, an end-to-end
+  sign-in walk and a build of the Docker image in both modes.
+
+### Exact money
+
+Integer cents and exact fractions, rounded once, so every cent is accounted for and
+everyone ends at exactly zero, settled with the fewest possible payments. Checked
+against hand-worked fixtures.
 
 [Quick start](#quick-start) · [How exactly-once works](#how-exactly-once-works) ·
 [The money](#the-money) · [Walkthrough (DEMO.md)](DEMO.md)
