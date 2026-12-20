@@ -1380,3 +1380,40 @@ could never catch that bug.
 
 pytest 484 passed + 10 deselected in 31-33 s by default (was 476 in 32.6 s); 494 with
 `--run-slow` in 43.8 s. vitest 231 (unchanged).
+
+## 2026-12-19: P4 live demo container (`0006b7f`)
+
+**Built.** Everything up to deploying, on `portfolio/p4-live-demo` (stacked on P3 and S-E):
+`GET /inbox` passes the service's own inbox page through the app; `app.py --public-demo`
+(banner, no scanning, a 256 KB body limit, served by waitress); `live_demo.py`, a
+supervisor that starts the app with `--reset` and resets it nightly at 04:00 UTC; a
+`Dockerfile` and `.dockerignore`; a CI job that builds and smoke-tests the image. Decisions
+152-160, all AGENT-DECIDED.
+
+**Choices.** The proxy is on in every `python app.py` run, so the "inbox links don't open
+from a phone" limitation is gone. `create_app`'s default still names the service, so the
+tests that pin `inbox_url` pass unchanged. `public_demo` shows up in `/api/config` only in
+that mode, for the same reason. The nightly reset lives in the repo (a supervisor), not
+in a host's restart schedule. Before any reset it stops the app with SIGTERM (the app
+stops its service), then waits until the app's whole process group is gone, so a
+runner that was mid-send has exited before anything is deleted. Every start resets, so
+there is one code path.
+
+**Bug caught while building.** The new phone-check walk "didn't reach step 2": it looked
+for "Import a sample receipt", which step 2 hides once a receipt has amounts (an edit
+draft always has them). It now looks for the step heading.
+
+**Not verified here.** Docker Desktop was already running before the session, but its
+engine was unreachable ("no route to host" to the VM since 00:45Z), so I couldn't run
+`docker build`. I didn't restart it because I hadn't started it. Instead the image's
+exact file set (rsync with the `.dockerignore` rules) ran its CMD (`python
+live_demo.py`) in a fresh venv built only from requirements.txt. That covered config,
+`/inbox` 200 and POST 405, scanning null, banner screenshots, a crash on payment 2 then
+Resume (2 rows then 6, 6 distinct keys, no DUPLICATE), a forced reset
+(`RESET_EVERY_SECONDS=90`: outings and the live settle-up gone, the seed and the
+Roommates feed back) and a clean SIGTERM stop. The CI `docker` job will be the image's
+first real build.
+
+pytest 511 passed + 10 deselected (484 + 27 new in `tests/test_live_demo.py`); slow
+crash-grid tests 10 passed; `crash_grid.py` real 24/24, all six mutants caught. vitest 235
+(231 + 4). `npm run check:phone` passes, now including the public-demo walk.

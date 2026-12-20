@@ -41,6 +41,14 @@ button, input { font: inherit; color: inherit; }
   margin: 0 auto;
   padding: var(--space-3) var(--space-4);
 }
+/* P4: the public demo's note above the top bar. Accent is a fill only, the
+   text stays dark (DESIGN.md), as on .badge-soon. */
+.demo-banner {
+  padding: var(--space-2) var(--space-4);
+  background: var(--color-accent-soft);
+  color: var(--color-on-accent);
+  text-align: center;
+}
 .brand {
   display: inline-flex; align-items: center; min-height: 44px;   /* S-D: a tap target */
   font: var(--text-heading);

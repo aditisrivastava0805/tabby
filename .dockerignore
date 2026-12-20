@@ -1,0 +1,34 @@
+# Keep the image to what the live demo runs (P4). Never secrets or local data.
+.git
+.github
+.gitignore
+.venv
+.env
+.env.*
+.DS_Store
+**/__pycache__
+**/*.pyc
+.pytest_cache
+data
+scan_private
+
+# Docs and the phase 1 demo script aren't served.
+docs
+examples
+demo.sh
+DEMO.md
+DESIGN.md
+CLAUDE.md
+
+# The frontend is served from the committed frontend/dist: no sources, no Node.
+frontend/*
+!frontend/dist
+
+# The app reads tests/fixtures/*.json (samples) and tests/fixtures/groups/
+# (the Roommates history). Test code and the scan photos aren't needed.
+tests/*
+!tests/fixtures
+tests/fixtures/scans
+
+Dockerfile
+.dockerignore

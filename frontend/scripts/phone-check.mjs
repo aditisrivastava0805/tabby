@@ -11,6 +11,8 @@
 //     when tapped, Everyone outside its item's header row, a share strip that
 //     isn't pinned or isn't its fixed two rows (or shows at all on a wide screen), stat tiles in more than one
 //     column on a phone, and an Activity row taller than 64px.
+// Then (P4) a short walk of the public demo (app.py --public-demo, served by
+// waitress): the demo banner shows on every page, fits, and scanning is hidden.
 // Screenshots go to data/screenshots/ (git-ignored) to look through by eye.
 //
 // Usage, from frontend/:  npm run check:phone
@@ -38,10 +40,10 @@ const VIEWPORTS = [
 
 // --- the app under test ----------------------------------------------------------
 
-async function startApp() {
+async function startApp(mode = "--demo") {
   const dir = mkdtempSync(join(tmpdir(), "phone-check-"));
   const proc = spawn(PYTHON, [join(ROOT, "app.py"), "--db", join(dir, "app.db"),
-    "--port", String(PORT), "--service-port", String(PORT + 1), "--demo"],
+    "--port", String(PORT), "--service-port", String(PORT + 1), mode],
   { cwd: ROOT, stdio: "ignore" });   // Flask logs every request; not useful here
   for (let i = 0; i < 100; i++) {
     try {
@@ -386,11 +388,63 @@ async function walk(browser, viewport) {
   return problems;
 }
 
+/** P4: the public demo. Every page has the banner, it fits, and step 2 has no
+ *  scan buttons (decision 113: scanning is off). */
+async function walkPublic(browser, viewport) {
+  const app = await startApp("--public-demo");
+  const problems = [];
+  try {
+    const { gid, alex, outingId } = await seed();
+    const context = await browser.newContext({
+      viewport: { width: viewport.width, height: viewport.height },
+      hasTouch: viewport.touch, isMobile: viewport.touch, deviceScaleFactor: viewport.touch ? 2 : 1,
+    });
+    await context.addInitScript(([key, value]) => localStorage.setItem(key, value),
+      [VIEWER_KEY, String(alex)]);
+    const page = await context.newPage();
+    // Step 2 (the edit flow opens on review; Back to 4, 3, 2): no scan buttons.
+    await page.goto(`${BASE}/outings/${outingId}/edit`);
+    for (let i = 0; i < 3; i++) await clickText(page, "button", "Back");
+    if (!await page.getByRole("heading", { name: "Add the receipt" }).isVisible()) {
+      problems.push(`public ${viewport.name}: didn't reach step 2`);
+    }
+    if ((await call("/scan")).scanner !== null) problems.push(`public ${viewport.name}: /api/scan offers a scanner`);
+    for (const label of ["Scan receipt", "Take a photo", "Choose a photo"]) {
+      if (await page.getByRole("button", { name: label, exact: true }).count()) {
+        problems.push(`public ${viewport.name}: a "${label}" button`);
+      }
+    }
+    const settled = await settleUp(gid, alex);
+    const pages = [["/", "home"], [`/groups/${gid}`, "hub"], [`/outings/${outingId}`, "outing-detail"],
+      ["/outings/new", "flow-1-new"], [`/settle-ups/${settled.id}`, "status"]];
+    for (const [path, name] of pages) {
+      await page.goto(BASE + path);
+      await settle(page);
+      const found = [];
+      const banner = page.locator(".demo-banner");
+      if (!await banner.isVisible()) found.push("no demo banner");
+      else if (!/resets every night/.test(await banner.textContent())) found.push("the banner text is wrong");
+      const result = await page.evaluate(audit);
+      if (result.overflow > 0) found.push(`scrolls sideways by ${result.overflow}px`);
+      found.push(...result.clipped.map((c) => `cut off: ${c}`));
+      found.push(...result.small.map((s) => `small tap target: ${s}`));
+      await page.screenshot({ path: join(SHOTS, `public-${viewport.name}-${name}.png`), fullPage: true });
+      problems.push(...found.map((f) => `public ${viewport.name} ${name}: ${f}`));
+      console.log(`${found.length ? "✗" : "✓"} public ${viewport.name} ${name}${found.length ? ` (${found.length})` : ""}`);
+    }
+    await context.close();
+  } finally {
+    stopApp(app);
+  }
+  return problems;
+}
+
 mkdirSync(SHOTS, { recursive: true });
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const problems = [];
 try {
   for (const viewport of VIEWPORTS) problems.push(...await walk(browser, viewport));
+  for (const viewport of VIEWPORTS) problems.push(...await walkPublic(browser, viewport));
 } finally {
   await browser.close();
 }

@@ -26,7 +26,7 @@ You should see:
 ```
 DEMO: added the Roommates sample history (seeded, never sent)
 app:   http://127.0.0.1:8000
-inbox: http://127.0.0.1:8001/inbox  (service log: .../data/service.log)
+inbox: http://127.0.0.1:8000/inbox  (the service's own page, through the app; service at http://127.0.0.1:8001, log: .../data/service.log)
 DEMO MODE: the settle-up screen offers a crash on payment K
 ```
 
@@ -39,8 +39,9 @@ DEMO MODE: the settle-up screen offers a crash on payment K
   port 8001 that stands in for something like Venmo. If 8001 is taken, the startup
   lines print the port it used instead.
 
-Open **http://127.0.0.1:8000** in one tab and **http://127.0.0.1:8001/inbox** in a
-second. The inbox says "No payment requests yet" and refreshes itself every 2 seconds.
+Open **http://127.0.0.1:8000** in one tab and **http://127.0.0.1:8000/inbox** in a
+second. That's the payment service's own read-only page, passed through the app
+unchanged (the service itself listens only on `127.0.0.1:8001`). The inbox says "No payment requests yet" and refreshes itself every 2 seconds.
 
 **"Who are you?"** The app has no login. Instead you pick who you are, and the app
 shows your groups and balances, and lets you change only the groups you're in. That's
@@ -141,9 +142,9 @@ to tap, and the main action sits under your thumb: Back/Next in the add-outing f
 **Approve and send**, and **Resume** are pinned to the bottom of the screen, and **Mark
 paid** fills its row. On a phone the four hub tabs share the width.
 
-One thing doesn't work from a phone yet: the **inbox** links on the status page point at
-`127.0.0.1`, which on the phone means the phone itself, because the payment service only
-listens on the Mac. Open the inbox on the Mac instead.
+The status page's **inbox** links work from the phone too: they open the app's own
+`/inbox`, which fetches the payment service's page on the Mac (the service still
+listens only on the Mac).
 
 ### Saved splits
 
@@ -523,5 +524,3 @@ The tests that matter most:
 - **Viewing as isn't login.** Anyone can pick any name. The membership check stops
   honest mistakes, not someone pretending to be a member.
 - **Names are identities.** Two different people called Alex would be one person.
-- **The inbox links don't open from a phone.** The payment service listens only on the
-  Mac (`127.0.0.1`), so from a phone over Wi-Fi, open the inbox on the Mac.

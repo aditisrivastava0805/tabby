@@ -3,6 +3,7 @@
     python app.py                 # http://127.0.0.1:8000, data in data/
     python app.py --reset         # delete app.db, service.db and runs, reseed
     python app.py --demo          # also show the "crash on payment K" control
+    python app.py --public-demo   # a public demo: banner, no scanning, waitress (P4)
 
 `python app.py` also starts the mock payment service (service.py) as a
 subprocess, on port 8001 by default, and stops it on exit: one command runs
@@ -23,6 +24,8 @@ import sqlite3
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 from datetime import date as Date
 from pathlib import Path
 
@@ -56,6 +59,8 @@ TOTAL_ITEMIZED_KEYS = {"kind", "items", "tax_cents", "tip_cents"}
 TOTAL_EVEN_KEYS = {"kind", "total_cents"}
 TOTAL_ITEM_KEYS = {"name", "price_cents"}
 MAX_PHOTO_BYTES = 10 * 1024 * 1024
+PUBLIC_DEMO_MAX_BODY = 256 * 1024   # P4: a public demo takes no photos; outings are a few KB
+INBOX_TIMEOUT = 2                   # seconds; the inbox page refreshes every 2 s anyway
 
 
 class ApiError(Exception):
@@ -66,17 +71,34 @@ class ApiError(Exception):
 
 
 def create_app(db_path, dist_dir=DIST, *, service_url=None, demo=False, data_dir=None,
-               scanner=None):
+               scanner=None, inbox_through_app=False, public_demo=False):
     """service_url: the mock payment service settle-ups send to (None: Settle up
     answers 503). demo: allow the crash control (decision 55). data_dir: where
     each settle-up's run database, event file and log go (default: next to
-    app.db). scanner: a backend from scanners.py (None: no receipt scanning)."""
+    app.db). scanner: a backend from scanners.py (None: no receipt scanning).
+    inbox_through_app: inbox links name the app's own /inbox proxy instead of
+    the service's address (P4; `python app.py` always does). public_demo: the
+    P4 public demo: a banner, no scanning, a small request body limit; implies
+    demo."""
     dist_dir = Path(dist_dir)
     data_dir = Path(data_dir) if data_dir else Path(db_path).parent
     app = Flask(__name__, static_folder=None)
     app.json.sort_keys = False
     store.init_db(db_path)
-    inbox_url = service_url.rstrip("/") + "/inbox" if service_url else None
+    demo = demo or public_demo
+    if public_demo:
+        scanner = None   # photos from strangers never reach a scanner (decision 113)
+        app.config["MAX_CONTENT_LENGTH"] = PUBLIC_DEMO_MAX_BODY
+
+        @app.errorhandler(413)
+        def too_large(_error):
+            return jsonify(error="That request is too big for this demo."), 413
+    if not service_url:
+        inbox_url = None
+    elif inbox_through_app:
+        inbox_url = "/inbox"
+    else:
+        inbox_url = service_url.rstrip("/") + "/inbox"
 
     def record_exit(settle_up_id, exit_code):
         conn = store.connect(db_path)
@@ -626,7 +648,38 @@ def create_app(db_path, dist_dir=DIST, *, service_url=None, demo=False, data_dir
 
     @app.get("/api/config")
     def config():
-        return jsonify({"demo": demo, "inbox_url": inbox_url})
+        out = {"demo": demo, "inbox_url": inbox_url}
+        if public_demo:
+            out["public_demo"] = True   # the frontend shows the demo banner
+        return jsonify(out)
+
+    # --- the inbox, through the app (P4) -------------------------------------
+
+    @app.get("/inbox")
+    def inbox():
+        """The service's own read-only /inbox page, passed through unchanged.
+
+        The service listens on 127.0.0.1 only, so a phone or a container's one
+        public port can't reach it. This fetches exactly /inbox (no query, no
+        other path, GET only) and returns the service's status, content type
+        and bytes. Its meta refresh reloads /inbox, i.e. this route again.
+        """
+        def unavailable():
+            return ("The payment service isn't answering, so the inbox can't be shown."
+                    " Start the app again (it starts the service).", 502,
+                    {"Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store"})
+        if not service_url:
+            return unavailable()
+        try:
+            with urllib.request.urlopen(service_url.rstrip("/") + "/inbox",
+                                        timeout=INBOX_TIMEOUT) as r:
+                status, headers, body = r.status, r.headers, r.read()
+        except urllib.error.HTTPError as error:   # the service answered, not 200
+            status, headers, body = error.code, error.headers, error.read()
+        except (urllib.error.URLError, OSError):
+            return unavailable()
+        return body, status, {"Content-Type": headers.get("Content-Type", "text/html"),
+                              "Cache-Control": "no-store"}
 
     @app.post("/api/groups/<int:group_id>/settle-ups")
     def create_settle_up(group_id):
@@ -1383,10 +1436,13 @@ def main():
     parser.add_argument("--demo-slow", action="store_true",
                         help="--demo, plus the payment service waits 2 s after recording each"
                              " request, so killing the runner by hand lands in window C (decision 92)")
+    parser.add_argument("--public-demo", action="store_true",
+                        help="--demo for strangers (P4): a demo banner, no receipt scanning, a"
+                             " small request size limit, served by waitress")
     args = parser.parse_args()
-    args.demo = args.demo or args.demo_slow
+    args.demo = args.demo or args.demo_slow or args.public_demo
     try:
-        scanner = scanners.choose_scanner(os.environ)
+        scanner = None if args.public_demo else scanners.choose_scanner(os.environ)
     except ValueError as error:
         parser.error(str(error))
     data_dir = Path(args.db).resolve().parent
@@ -1398,15 +1454,25 @@ def main():
     service_url = start_service(data_dir, args.service_port,
                                 delay_ms=DEMO_SLOW_DELAY_MS if args.demo_slow else 0)
     app = create_app(args.db, service_url=service_url, demo=args.demo, data_dir=data_dir,
-                     scanner=scanner)
+                     scanner=scanner, inbox_through_app=True, public_demo=args.public_demo)
     print(f"app:   http://{args.host}:{args.port}")
-    print(f"inbox: {service_url}/inbox  (service log: {data_dir / 'service.log'})")
+    print(f"inbox: http://{args.host}:{args.port}/inbox  (the service's own page, through the app;"
+          f" service at {service_url}, log: {data_dir / 'service.log'})")
+    if args.public_demo:
+        print("PUBLIC DEMO: demo banner on, receipt scanning off, served by waitress")
     if args.demo:
         print("DEMO MODE: the settle-up screen offers a crash on payment K")
     if args.demo_slow:
         print(f"DEMO SLOW: the service answers {DEMO_SLOW_DELAY_MS} ms after recording each request."
               " While a settle-up sends, stop the runner from another terminal with:"
               "  pkill -9 -f runner.py")
+    if args.public_demo:
+        # A production server (P4): one process with threads, serving this same
+        # app object, so there is still exactly one service (decision 80).
+        # SIGTERM's sys.exit stops it cleanly and atexit stops the service.
+        import waitress
+        waitress.serve(app, host=args.host, port=args.port, threads=8)
+        return
     # Never the reloader: it runs main() in a second process, which would start
     # a second service. The service starts here, in the serving process only.
     app.run(host=args.host, port=args.port, debug=False, use_reloader=False, threaded=True)

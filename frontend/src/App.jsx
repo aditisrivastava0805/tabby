@@ -1,5 +1,6 @@
 import { Link, Route, Routes } from "react-router-dom";
 import Card from "./components/Card.jsx";
+import DemoBanner from "./components/DemoBanner.jsx";
 import { EmptyState } from "./components/States.jsx";
 import { ViewerProvider, ViewingAs } from "./components/Viewer.jsx";
 import GroupHub from "./pages/GroupHub.jsx";
@@ -13,6 +14,7 @@ import SettleUpStatus from "./pages/SettleUpStatus.jsx";
 export default function App() {
   return (
     <ViewerProvider>
+      <DemoBanner />
       <header className="app-bar">
         <div className="app-bar-inner row-between">
           <Link to="/" className="brand">Tabby</Link>
