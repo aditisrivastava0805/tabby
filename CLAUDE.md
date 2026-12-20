@@ -254,4 +254,4 @@ App (phase 2):
 - Never change a fixture to make a test pass. A mismatch is reported to the owner.
 - Every milestone ships with its tests. Run the full suite before proposing a commit.
 
-Current milestone: **P3 CI on GitHub Actions (portfolio/p3-ci), done, awaiting PM audit.**
+Current milestone: **S-E crash harness (portfolio/se-crash-harness, stacked on P3), done, awaiting PM audit.**

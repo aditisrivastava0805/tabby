@@ -18,6 +18,27 @@ RUNNER = ROOT / "runner.py"
 sys.path.insert(0, str(ROOT))
 
 
+def pytest_addoption(parser):
+    parser.addoption(
+        "--run-slow", action="store_true",
+        help="also run tests marked slow (the full crash grid); CI runs them",
+    )
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "slow: long-running; deselected unless --run-slow")
+
+
+def pytest_collection_modifyitems(config, items):
+    """Deselect (not skip) slow tests by default, so `-rs` lists no skip for them."""
+    if config.getoption("--run-slow"):
+        return
+    slow = [item for item in items if "slow" in item.keywords]
+    if slow:
+        config.hook.pytest_deselected(items=slow)
+        items[:] = [item for item in items if "slow" not in item.keywords]
+
+
 class ServiceProcess:
     """The mock service running as a real subprocess with its own DB file."""
 

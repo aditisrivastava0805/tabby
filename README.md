@@ -158,6 +158,30 @@ time, in order:
 | A key still deduplicates after the service is killed and restarted | [tests/test_service.py](tests/test_service.py) `test_same_key_across_kill_and_restart_gives_one_payment_request` |
 | A changed event is refused before anything is sent | [tests/test_runner.py](tests/test_runner.py) `test_changed_event_file_is_refused_before_any_request` |
 
+### Crash grid
+
+The tests above crash once per window. `python crash_grid.py` crashes the sender at every
+point (A-D) on every payment of the 6-payment sushi bill (`tests/fixtures/sushi_dinner.json`),
+24 runs, resumes each, and checks the service's database: each payment recorded exactly
+once, with the stored payload and key, every step `COMPLETED` with its response saved.
+Then it runs the same 24 cells against planted bugs: copies of `runner.py` or
+`service.py` in a temp folder with one small patch each (the originals are never
+touched), to show which crash catches which bug. Output from a real run (about 12 s):
+
+```
+real: guarantee held in 24/24 cells
+M1 new token on retry: caught by after_effect on 6/6 payments (DUP); missed by before_intent, after_intent, after_complete
+M2 no dedup: caught by after_effect on 6/6 payments (DUP); missed by before_intent, after_intent, after_complete
+M3 token saved after sending: caught by after_effect on 6/6 payments (DUP); missed by before_intent, after_intent, after_complete
+M4 COMPLETED before the effect: caught by after_intent on 6/6 payments (MISSING), after_effect on 6/6 payments (NORESP); missed by before_intent, after_complete
+M5 dedup lookup removed, key insert kept: caught by after_effect on 6/6 payments (MISSING, NOFINISH); missed by before_intent, after_intent, after_complete
+M6 started steps skipped on resume: caught by after_intent on 6/6 payments (MISSING), after_effect on 6/6 payments (INCOMPLETE); missed by before_intent, after_complete
+```
+
+The three classic duplicate bugs (a new key on retry, no dedup, the key saved only after
+sending) show up only in window C, which is why it's the main demo. `--json` prints every
+cell. The full grid runs in CI and with `pytest --run-slow`.
+
 ### One layer up: Approve
 
 The Approve screen makes a key when it opens and sends it with Approve. The app database
@@ -240,6 +264,8 @@ the exact search finds 3.
 The crash tests start the service and the sender as real subprocesses. They crash the
 sender with `os._exit(7)` at a named point, or kill it with SIGKILL, then count requests
 by reading the service's SQLite file directly. The full run takes about 30 seconds.
+The full crash grid is marked slow and left out by default; `--run-slow` adds it (about
+12 seconds more).
 
 The frontend tests (vitest) and the phone check need Node (tested with 24.15.0):
 
@@ -256,7 +282,7 @@ your installed Google Chrome, and fails on sideways scrolling, anything cut off,
 tap target under 44 px. `.venv/bin/python scan_eval.py` scores receipt scanning against
 hand-labeled receipts.
 
-[CI](.github/workflows/ci.yml) runs pytest on Python 3.12 and 3.14, vitest, and
+[CI](.github/workflows/ci.yml) runs pytest on Python 3.12 and 3.14, the crash grid, vitest, and
 `npm run check:phone` on Linux for every pull request and every push to `main`, and fails
 if `frontend/dist` doesn't match a fresh build. Nothing skips on Linux: the scanner
 tests use a fake scanner and recorded Apple Vision replies, so only real scanning needs
@@ -326,9 +352,10 @@ The full list is in [docs/limitations.md](docs/limitations.md).
 | `insights.py`, `summary.py`, `activity.py` | Group insights and awards, copy-to-group-chat text, the activity feed: pure functions |
 | `scan.py`, `scan_parser.py`, `scanners.py`, `scan_eval.py` | Receipt scanning (Apple Vision), its parser and checks, and the accuracy report |
 | [demo.sh](demo.sh) | The terminal demo with the negative control |
+| [crash_grid.py](crash_grid.py) | Every crash point x every payment, against the real code and planted bugs |
 | [frontend/](frontend/) | React + Vite app; `frontend/dist` is the committed build; `scripts/` holds the phone check and the screenshot script |
 | [tests/](tests/) | pytest suite; [tests/fixtures/](tests/fixtures/) holds the hand-worked events and groups |
-| [.github/workflows/ci.yml](.github/workflows/ci.yml) | CI: pytest, vitest, the `frontend/dist` freshness check and the phone check |
+| [.github/workflows/ci.yml](.github/workflows/ci.yml) | CI: pytest, the crash grid, vitest, the `frontend/dist` freshness check and the phone check |
 | [examples/](examples/) | An example event file for `runner.py --event` |
 | [docs/](docs/) | The [engineering log](docs/engineering-log.md), the [roadmap](docs/process/roadmap.md), the numbered [decisions](docs/decisions.md), the [known limitations](docs/limitations.md), README images and debugging evidence |
 | [DEMO.md](DEMO.md), [DESIGN.md](DESIGN.md), [CLAUDE.md](CLAUDE.md) | The walkthrough, the design system, and the project's rules and invariants |
