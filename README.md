@@ -262,7 +262,7 @@ on 8000), then `npm run build`, and commit `frontend/dist` with the source chang
 Tabby was built with Claude Code under written rules: one milestone at a time, a plan
 approved before any code, hand-worked fixtures I wrote as the source of truth for
 money, and every design choice recorded (over 140 numbered decisions in
-[CLAUDE.md](CLAUDE.md)), with a dated [engineering log](docs/engineering-log.md). It
+[docs/decisions.md](docs/decisions.md)), with a dated [engineering log](docs/engineering-log.md). It
 began as a class project, a crash-resilient task runner that became the payment
 requester for a bill splitter, and the graded version is tag `final-submission`.
 
@@ -303,6 +303,8 @@ saved responses.
 - **The inbox links don't open from a phone**: the service listens only on
   `127.0.0.1`.
 
+The full list is in [docs/limitations.md](docs/limitations.md).
+
 ## Project layout
 
 | Path | What it is |
@@ -319,8 +321,8 @@ saved responses.
 | [frontend/](frontend/) | React + Vite app; `frontend/dist` is the committed build; `scripts/` holds the phone check and the screenshot script |
 | [tests/](tests/) | pytest suite; [tests/fixtures/](tests/fixtures/) holds the hand-worked events and groups |
 | [examples/](examples/) | An example event file for `runner.py --event` |
-| [docs/](docs/) | The [engineering log](docs/engineering-log.md), the [roadmap](docs/process/roadmap.md), README images and debugging evidence |
-| [DEMO.md](DEMO.md), [DESIGN.md](DESIGN.md), [CLAUDE.md](CLAUDE.md) | The walkthrough, the design system, and the project's rules and decisions |
+| [docs/](docs/) | The [engineering log](docs/engineering-log.md), the [roadmap](docs/process/roadmap.md), the numbered [decisions](docs/decisions.md), the [known limitations](docs/limitations.md), README images and debugging evidence |
+| [DEMO.md](DEMO.md), [DESIGN.md](DESIGN.md), [CLAUDE.md](CLAUDE.md) | The walkthrough, the design system, and the project's rules and invariants |
 
 ## License
 
