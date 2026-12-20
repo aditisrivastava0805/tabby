@@ -28,6 +28,23 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: python -m pytest -q -rs
 
+  crash-grid:
+    name: crash grid (every crash point x every payment, plus planted bugs)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      # Prints the grid; exits 1 if the real code fails a cell or a mutant goes uncaught.
+      - run: python crash_grid.py
+      - run: python -m pytest -q -rs --run-slow -m slow tests/test_crash_grid.py
+
   frontend:
     name: vitest and dist freshness
     runs-on: ubuntu-latest
