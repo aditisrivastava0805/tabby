@@ -1331,3 +1331,52 @@ absent, as on a CI checkout.
 version and fonts); the badge shows "no status" until the workflow has run on `main`.
 
 pytest 476, vitest 231 (both unchanged on the Mac).
+
+## 2026-12-19: S-E crash harness (`1172613`)
+
+**Built.** `crash_grid.py` (standard library only): for the real code and six mutants,
+one cell per crash point x payment of `tests/fixtures/sushi_dinner.json` (6 payments,
+distinct payers). Each cell gets its own temp folder, service subprocess on a free port,
+and SQLite files. The crash run must exit 7. Then up to 3 resumes without `CRASH_*`
+until exit 0, and both databases are read directly. Mutants are patched copies of
+runner.py/service.py (plus an unchanged split.py) in a temp folder, and each patch
+target must occur exactly once. Cells run 8 at a time, so 168 runs take about 12 s on
+the Mac. `tests/test_crash_grid.py`: 8 fast tests (each patch applies once and
+compiles, a missing or repeated target is refused, one window-C cell on the real code
+and on M1) and 10 slow ones (the full grid). A `slow` marker deselects them unless
+`--run-slow`, and CI runs them in a new `crash-grid` job. README "Crash grid"
+subsection. Decisions 148-151 (AGENT-DECIDED). runner.py, service.py and split.py are
+unchanged.
+
+**Predictions, written before any mutant ran.** For each code under test, the cells
+expected to catch it (A before_intent, B after_intent, C after_effect, D
+after_complete):
+- real: all 24 PASS.
+- M1 new token on retry: C DUP 6/6. A has no token yet, B's first attempt never reached
+  the service, and D is skipped.
+- M2 no dedup: C DUP 6/6, for the same reasons.
+- M3 token saved after sending (the write moved just after the after_effect point): C
+  DUP 6/6. B passes because nothing is written before the crash. Caveat noted in
+  advance: had the write sat before the after_effect point, no crash point would fall in
+  the gap.
+- M4 COMPLETED before the effect: B MISSING 6/6 (skipped on resume, never sent) and C
+  NORESP 6/6 (the effect is recorded once, but no response is saved).
+- M5 lookup removed, key insert kept: C NOFINISH 6/6 (the retry hits the primary key and
+  rolls back, so the runner exits 3 forever, but nothing is duplicated).
+- M6 started steps skipped: B MISSING 6/6, C INCOMPLETE 6/6.
+
+**Results.** Everything matched except M5: C showed `M M M M M N`, not `N` on all six.
+The mechanism was as predicted: the service log shows `IntegrityError: UNIQUE constraint
+failed: idempotency_keys.key`, and the runner logs "no answer (Remote end closed
+connection without response)" and exits 3 three times. Because the runner never gets
+past payment k, payments k+1..6 are never sent, and MISSING ranks above NOFINISH in the
+grid's order. Only k=6 has no later payments, so it shows N. The prediction missed that
+interaction with the display order. The order was not changed afterwards to make it
+match. The PM's independent expectation (real 24/24; M1 and M2 caught only at
+after_effect on every payment) agrees.
+
+**Not built.** "Service commits after responding": the grid kills only the runner, so it
+could never catch that bug.
+
+pytest 484 passed + 10 deselected in 31-33 s by default (was 476 in 32.6 s); 494 with
+`--run-slow` in 43.8 s. vitest 231 (unchanged).
