@@ -17,9 +17,21 @@ What Tabby doesn't handle, by design or for now. Documented here rather than fix
 - At most 10 people per event or group settle-up, because exact-minimum settlement is
   exponential.
 - A shared item is split equally; weighted shares are not planned.
-- "Viewing as" is not authentication: anyone can pick any name. The membership check
-  on writes (decision 104) trusts the `X-Viewer-Id` header, so it stops honest mistakes,
-  not someone who sends a member's id on purpose.
+- In Viewing-as mode (the default, and every demo mode), "Viewing as" is not
+  authentication: anyone can pick any name. The membership check on writes (decision
+  104) trusts the `X-Viewer-Id` header, so it stops honest mistakes, not someone who
+  sends a member's id on purpose. Accounts mode (X2, `FIREBASE_PROJECT_ID`) checks a
+  Firebase ID token instead.
+- Accounts mode (X2 part 1) is server-side only: the browser has no sign-in screen yet
+  (part 2), so today it is used through the API.
+- Accounts mode doesn't check token revocation: a revoked or signed-out token keeps
+  working until it expires (Firebase ID tokens last at most an hour).
+- Accounts mode with `FIREBASE_AUTH_EMULATOR_HOST` set accepts unsigned emulator tokens
+  for any uid. It is for local runs; never set it on a real server (startup warns).
+- Names are unique across the whole app (they are identities in a split), so signing
+  up with a name someone else has is refused (409) and says that the name is in use.
+- Invite links can't be revoked before their 7 days are up; anyone holding one can join.
+- Accounts mode has no inbox page (the mock inbox shows every group's requests).
 - Insights spend adds up each outing's own shares, while the hub rounds once across
   the open outings (decision 50), so the two can differ by a cent for a person.
 - The live demo (P4, `live_demo.py`) is one container with its data inside it: anyone
