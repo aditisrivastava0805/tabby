@@ -1,27 +1,52 @@
 # Tabby
 
-**[Try Tabby](#)** (link after deploy) · **[See the crash-safety showcase](#)** (link after deploy)
+**[Run it locally](#quick-start)** · **[Run the crash-safety showcase in Docker](#run-the-live-demo-with-docker)**
 
 [![CI](https://github.com/aditisrivastava0805/tabby/actions/workflows/ci.yml/badge.svg)](https://github.com/aditisrivastava0805/tabby/actions/workflows/ci.yml)
 
-**Split a group's bills to the cent, then send each friend exactly one payment request,
-even if the sender crashes halfway.**
+**A bill splitter built like payment infrastructure: kill the sender at any instant and
+every friend still gets exactly one payment request.**
 
-A Flask + React app on a crash-safe Python core. Mock payments only: nothing real is
-charged or sent.
+Tabby splits a group's bills to the cent. Underneath is a fault-tolerant core: a sender
+that writes its intent to disk before every request, a payment service that deduplicates
+by idempotency key, and a test harness that kills the sender, as a real process death,
+at every point of every payment to prove nothing is lost or sent twice. A Flask + React
+app sits on top. Mock payments only: nothing real is charged or sent.
 
 ![The Sushi crew group hub: Alex is owed $110.88 across 2 open outings, and 6 payments settle everything instead of 8](docs/images/hub.png)
 
-- **Exactly-once payment requests.** Every request carries an idempotency key that the
-  sender saves *before* sending and reuses on every retry; the payment service
+### Fault tolerance, proven by killing processes
+
+- **Exactly-once payment requests across crashes.** Every request carries an idempotency
+  key that the sender saves *before* sending and reuses on every retry; the service
   deduplicates by that key. That's at-least-once delivery plus dedup, and neither side
-  manages it alone. It's proven by killing the sender at the worst possible moment, and
-  by a negative control that shows the duplicate appearing when dedup is switched off.
-- **Exact money.** Integer cents and exact fractions, rounded once, so every cent is
-  accounted for and everyone ends at exactly zero, settled with the fewest possible
-  payments.
+  manages it alone. The main test kills the sender in the worst window, after the
+  service recorded the request but before the sender wrote that down, then resumes it:
+  still one request. A negative control runs the same crash with dedup off and shows the
+  duplicate appear.
+- **A crash grid with planted bugs.** [`crash_grid.py`](#crash-grid) crashes the sender
+  at each of the 4 crash windows on each of 6 payments (24 process deaths), resumes
+  every one and checks the service's database: the guarantee holds in 24/24. Then it
+  reruns the grid against 6 deliberately broken copies of the core, and every bug is
+  caught. The three classic duplicate bugs show up only in that worst window, which is
+  why a test that crashes anywhere else proves very little.
+- **Recovery is the normal code path.** There is no separate recovery system: a
+  restarted sender finds the interrupted step and retries it with its stored key. The
+  product server also finishes unfinished settle-ups by itself at every start, and its
+  nightly backup is taken with everything stopped, so restoring one can't duplicate a
+  request.
 - **The same guarantee one layer up.** A double-clicked, refreshed or retried
-  **Approve** creates one settle-up, and nobody is asked twice.
+  **Approve** creates one settle-up, even with five arriving at once, and nobody is
+  asked twice.
+- **All of it in CI.** Every push runs the crash tests as real subprocesses, the full
+  crash grid, the Python and frontend suites, phone-layout checks, an end-to-end
+  sign-in walk and a build of the Docker image in both modes.
+
+### Exact money
+
+Integer cents and exact fractions, rounded once, so every cent is accounted for and
+everyone ends at exactly zero, settled with the fewest possible payments. Checked
+against hand-worked fixtures.
 
 [Quick start](#quick-start) · [How exactly-once works](#how-exactly-once-works) ·
 [The money](#the-money) · [Walkthrough (DEMO.md)](DEMO.md)
@@ -106,6 +131,12 @@ One image, one codebase, two ways to run it, chosen by `TABBY_MODE`:
 | Unfinished settle-ups | Resumed automatically at every start | Resume button |
 | Where a friend sees a request | **Requests** in the top bar | The mock inbox |
 | Receipt scanning | Off (macOS only) | Off |
+
+Tabby isn't hosted anywhere: both modes run on your own machine. The showcase needs
+only Docker. Product mode in the container needs a real Firebase project, because the
+container listens on every address and the Auth emulator is refused there (decision
+174). To try product mode with no Firebase project, run it from source against the
+Auth emulator: see [Accounts](#accounts-optional).
 
 ```
 docker build -t tabby .
@@ -209,7 +240,10 @@ FIREBASE_PROJECT_ID=demo-tabby FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 .venv/
 ```
 
 Open http://127.0.0.1:8000, create an account with any email, or use Continue with
-Google (the emulator shows its own stand-in Google window).
+Google (the emulator shows its own stand-in Google window). Add `--product` to that
+command to run the full product server instead (waitress, no scanning, unfinished
+settle-ups resumed at start). To be several friends at once, use separate browser
+profiles or private windows: everything, invite links included, is on 127.0.0.1.
 
 **End to end:** `npm run e2e:accounts` in `frontend/` starts the emulator, the app (in
 accounts mode, a throwaway data folder) and Chrome, and walks three people through it:
@@ -456,6 +490,8 @@ saved responses.
 
 ## Limitations
 
+- **Not hosted.** Tabby runs on your machine (or phones on your Wi-Fi, in Viewing-as
+  modes); nobody can open it over the internet unless you deploy it yourself.
 - **Mock payments only.** The service stands in for something like Venmo. The app sends
   payment *requests*; it never moves money, and people mark requests paid themselves.
 - **Viewing as isn't login.** Anyone can pick any name. The membership check on changes

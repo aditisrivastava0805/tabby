@@ -255,4 +255,4 @@ App (phase 2):
 - Never change a fixture to make a test pass. A mismatch is reported to the owner.
 - Every milestone ships with its tests. Run the full suite before proposing a commit.
 
-Current milestone: **P5 two runtime modes (portfolio/p5-two-modes), done, awaiting PM audit. After it: the owner's real Firebase project and deploying both modes.**
+Current milestone: **none. P5 merged (PR #17). Tabby stays local, not deployed (decision 186); next work comes from "Optional later" in `docs/process/roadmap.md`.**
