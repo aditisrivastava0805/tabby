@@ -1,5 +1,7 @@
 # Tabby
 
+**[Try Tabby](#)** (link after deploy) · **[See the crash-safety showcase](#)** (link after deploy)
+
 [![CI](https://github.com/aditisrivastava0805/tabby/actions/workflows/ci.yml/badge.svg)](https://github.com/aditisrivastava0805/tabby/actions/workflows/ci.yml)
 
 **Split a group's bills to the cent, then send each friend exactly one payment request,
@@ -91,13 +93,53 @@ Everything the app stores lives in `data/` (git-ignored):
 | `data/service.log` | The service's output, including its `REPLAY key=...` lines |
 | `data/runs/` | One sender database, event file and log per settle-up |
 
+## Two modes
+
+One image, one codebase, two ways to run it, chosen by `TABBY_MODE`:
+
+| | `product` (the default) | `showcase` |
+|---|---|---|
+| Who it's for | Friends who really split bills | A visitor who wants to see crash-safety |
+| Sign-in | Real accounts (Firebase) | None: "Viewing as" picker |
+| Data | Kept on a volume, backed up nightly | Seeded sample data, reset every night |
+| Demo features | Off: no crash chips, no runner log, no banner, no mock inbox | On: crash chips, runner log, the banner, the inbox at `/inbox` |
+| Unfinished settle-ups | Resumed automatically at every start | Resume button |
+| Where a friend sees a request | **Requests** in the top bar | The mock inbox |
+| Receipt scanning | Off (macOS only) | Off |
+
+```
+docker build -t tabby .
+
+docker run -d -p 8000:8000 -v tabby-data:/app/data \
+  -e FIREBASE_PROJECT_ID=... -e FIREBASE_API_KEY=... -e FIREBASE_AUTH_DOMAIN=... tabby
+
+docker run --rm -p 8000:8000 -e TABBY_MODE=showcase tabby
+```
+
+Product settings: the three `FIREBASE_*` variables (see [Accounts](#accounts-optional)),
+and optionally `BACKUP_HOUR_UTC` (10), `BACKUP_EVERY_SECONDS` and `BACKUP_KEEP` (7).
+Showcase settings: `RESET_HOUR_UTC` and `RESET_EVERY_SECONDS`. Both take `PORT`. Backups
+and restoring: [docs/operations.md](docs/operations.md).
+
+How each way of starting it maps to the code:
+
+| Command | What it is |
+|---|---|
+| `python app.py` | Viewing as, local dev |
+| `python app.py --demo` / `--demo-slow` | Viewing as plus the crash control (slow: lets you kill the sender by hand) |
+| `python app.py --public-demo` | The showcase's app: banner, no scanning, waitress |
+| `FIREBASE_PROJECT_ID=... python app.py` | Accounts mode for local dev (the Auth emulator works) |
+| `python app.py --product` | The product server: accounts required, no demo features, auto-resume |
+| `TABBY_MODE=showcase` (container) | `serve.py` runs `live_demo.py`, which runs `app.py --public-demo --reset` |
+| `TABBY_MODE=product` (container) | `serve.py` runs `app.py --product`, with the nightly backup |
+
 ## Run the live demo with Docker
 
 One image holds the app and the mock payment service, with the seeded demo data:
 
 ```
-docker build -t tabby-demo .
-docker run --rm -p 8000:8000 tabby-demo
+docker build -t tabby .
+docker run --rm -p 8000:8000 -e TABBY_MODE=showcase tabby
 ```
 
 Open **http://localhost:8000**. A banner says it's a demo: data resets every night and
@@ -105,7 +147,7 @@ payments are mock. Receipt scanning is hidden (it needs macOS); the "crash on pa
 K" control on the Approve screen is there, since it's the point of the demo. The inbox
 is at **/inbox**, through the app.
 
-The container runs [live_demo.py](live_demo.py), a small supervisor: it starts
+With `TABBY_MODE=showcase`, [serve.py](serve.py) runs [live_demo.py](live_demo.py), a small supervisor: it starts
 `app.py --public-demo --reset`, and every night at 10:00 UTC (2 AM Pacific) it stops the app cleanly
 (the app stops the service; it waits until no sender is left) and starts it again with
 `--reset`. Every start of the container is a fresh demo too. Settings, all optional:
@@ -114,7 +156,7 @@ The container runs [live_demo.py](live_demo.py), a small supervisor: it starts
 |---|---|---|
 | `PORT` | 8000 | The one port the app listens on (all addresses). Most container hosts set it |
 | `RESET_HOUR_UTC` | 10 | Hour of the nightly reset, in UTC |
-| `RESET_EVERY_SECONDS` | unset | Reset every N seconds instead (at least 5), to try the reset: `docker run --rm -p 8000:8000 -e RESET_EVERY_SECONDS=60 tabby-demo` |
+| `RESET_EVERY_SECONDS` | unset | Reset every N seconds instead (at least 5), to try the reset: `docker run --rm -p 8000:8000 -e TABBY_MODE=showcase -e RESET_EVERY_SECONDS=60 tabby` |
 
 Any container host can run it: point it at the image, let it set `PORT`, and use
 `GET /api/config` as the health check (the image's own `HEALTHCHECK` does the same).
@@ -418,7 +460,7 @@ saved responses.
   payment *requests*; it never moves money, and people mark requests paid themselves.
 - **Viewing as isn't login.** Anyone can pick any name. The membership check on changes
   stops honest mistakes, not someone pretending to be a member. Real accounts are an
-  option on the server ([Accounts](#accounts-optional)); the browser sign-in comes next.
+  option on the server ([Accounts](#accounts-optional)); the browser sign-in is built too.
 - **Receipt scanning needs macOS** (Apple Vision, on your machine; the photo isn't
   saved). Elsewhere the button is hidden.
 - **At most 10 people** per group settle-up, because the exact fewest-payments search is
@@ -446,7 +488,7 @@ The full list is in [docs/limitations.md](docs/limitations.md).
 | `insights.py`, `summary.py`, `activity.py` | Group insights and awards, copy-to-group-chat text, the activity feed: pure functions |
 | `scan.py`, `scan_parser.py`, `scanners.py`, `scan_eval.py` | Receipt scanning (Apple Vision), its parser and checks, and the accuracy report |
 | [demo.sh](demo.sh) | The terminal demo with the negative control |
-| [live_demo.py](live_demo.py), [Dockerfile](Dockerfile) | The live demo: the supervisor with the nightly reset, and the container image |
+| [serve.py](serve.py), [live_demo.py](live_demo.py), [Dockerfile](Dockerfile) | The container entry (`TABBY_MODE`), the showcase's nightly reset and the product's nightly backup, and the one image |
 | [crash_grid.py](crash_grid.py) | Every crash point x every payment, against the real code and planted bugs |
 | [frontend/](frontend/) | React + Vite app; `frontend/dist` is the committed build; `scripts/` holds the phone check and the screenshot script |
 | [tests/](tests/) | pytest suite; [tests/fixtures/](tests/fixtures/) holds the hand-worked events and groups |

@@ -142,13 +142,14 @@ jobs:
           if-no-files-found: ignore
 
   docker:
-    name: live demo image (build and smoke test)
+    name: one image, two modes (build and smoke test)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # Built here only; never pushed to any registry.
-      - run: docker build -t tabby-demo .
-      - run: docker run -d --name tabby-demo -p 8000:8000 tabby-demo
+      # Built here only; never pushed to any registry. One build, both modes.
+      - run: docker build -t tabby .
+      - name: Showcase mode
+        run: docker run -d --name tabby-demo -e TABBY_MODE=showcase -p 8000:8000 tabby
       - name: Wait for the app
         run: |
           for i in $(seq 1 60); do
@@ -173,3 +174,59 @@ jobs:
         run: docker logs tabby-demo || true
       - if: always()
         run: docker stop tabby-demo && docker rm tabby-demo || true
+
+      - name: Product mode refuses to start without Firebase settings
+        run: |
+          set +e
+          docker run --name tabby-nofirebase -e TABBY_MODE=product tabby > nofirebase.log 2>&1
+          code=$?
+          cat nofirebase.log
+          docker rm tabby-nofirebase
+          test "$code" -ne 0
+          grep -q FIREBASE_PROJECT_ID nofirebase.log
+      - name: Product mode
+        run: |
+          docker volume create tabby-data
+          docker run -d --name tabby-product -v tabby-data:/app/data -p 8000:8000 \
+            -e TABBY_MODE=product -e FIREBASE_PROJECT_ID=demo-tabby \
+            -e FIREBASE_API_KEY=not-a-real-key -e FIREBASE_AUTH_DOMAIN=demo-tabby.firebaseapp.com \
+            -e BACKUP_EVERY_SECONDS=20 tabby
+          for i in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:8000/api/config > /dev/null && exit 0
+            sleep 1
+          done
+          docker logs tabby-product
+          exit 1
+      - name: Product smoke test
+        run: |
+          set -e
+          config="$(curl -fsS http://127.0.0.1:8000/api/config)"
+          echo "$config"
+          echo "$config" | grep -q '"accounts":true'
+          if echo "$config" | grep -q public_demo; then exit 1; fi
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/inbox)" = 404
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/groups)" = 401
+          curl -fsS http://127.0.0.1:8000/ | grep -q '<div id="root">'
+          # /api/scan needs a sign-in in accounts mode, so scanning being off
+          # is checked in tests/test_product.py, not here.
+      - name: Product backup, then a restart on the same volume
+        run: |
+          set -e
+          for i in $(seq 1 60); do
+            if docker exec tabby-product sh -c 'ls data/backups/*/app.db data/backups/*/service.db' > backup.txt 2>/dev/null; then break; fi
+            sleep 1
+          done
+          cat backup.txt
+          grep -q app.db backup.txt
+          grep -q service.db backup.txt
+          docker exec tabby-product sh -c 'ls data/backups | grep -c "^2"' | grep -q '^[1-9]'
+          docker restart tabby-product
+          for i in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:8000/api/config > /dev/null && break
+            sleep 1
+          done
+          docker exec tabby-product sh -c 'test -f data/app.db && ls data/backups/*/app.db'
+      - if: always()
+        run: docker logs tabby-product || true
+      - if: always()
+        run: docker stop tabby-product && docker rm tabby-product && docker volume rm tabby-data || true

@@ -1490,3 +1490,28 @@ real 24/24, all six mutants caught; vitest 257 (235 + 22 new in `accounts.test.j
 `accountScreens.test.js`); check:phone all pages pass; e2e:accounts all 7 steps and 20
 layout checks pass; two builds give identical `dist`. Core files and fixtures unchanged
 against `origin/main`.
+
+## 2026-12-20: P5, two runtime modes
+
+**Built.** One codebase and one image, `TABBY_MODE=product|showcase` (owner decision, 177).
+`app.py --product` (accounts required, no demo features, no scanning, waitress, 256 KB limit;
+178); `serve.py` as the container entry, the product supervisor reusing `live_demo.py`'s
+helpers, with a nightly cold backup (179, 182, 183); `--resume-on-start` / auto-resume
+through the same `start_runner` as Resume (180); `GET /api/people/<id>/requests` and the
+"Requests to you" page (181); one Dockerfile with firebase-admin (184); both modes in the CI
+docker job (185); `docs/operations.md` for backup and restore. Milestone commit: eca6abf.
+
+**Why cold backup.** Three kinds of SQLite file change independently; a live copy could
+disagree about whether a payment was sent. Stopped, they are copied at one instant, and
+auto-resume plus the saved tokens finish anything that was mid-send.
+
+**Found while building.** The first phone-check run failed with "no request row": the app
+serves the committed `frontend/dist`, which was stale until `npm run build`. A supervisor
+that restarts an app exiting with a settings error would loop forever, so `serve.py` exits
+when the app exits with code 2. `/api/scan` needs a token in accounts mode, so the CI curl
+for it can't run; scanning off in product is a pytest check instead. Ran the real image
+locally in both modes: product refuses without Firebase settings, serves with accounts and
+no inbox, backs up every 20 s and keeps data across a restart; showcase is unchanged.
+
+pytest 586 passed + 10 deselected; `crash_grid.py` real 24/24; vitest 261; check:phone and
+e2e:accounts pass. Core files and fixtures untouched.

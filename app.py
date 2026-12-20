@@ -4,6 +4,7 @@
     python app.py --reset         # delete app.db, service.db and runs, reseed
     python app.py --demo          # also show the "crash on payment K" control
     python app.py --public-demo   # a public demo: banner, no scanning, waitress (P4)
+    python app.py --product       # the product server: accounts required (P5)
     FIREBASE_PROJECT_ID=... python app.py   # accounts mode: Firebase ID tokens (X2)
 
 `python app.py` also starts the mock payment service (service.py) as a
@@ -88,7 +89,7 @@ ROUTE_ACCESS = {
     "samples": "token", "receipt_total": "token", "scan_available": "token",
     "invite_info": "token",
     "create_group": "person", "scan_receipt": "person", "accept_invite": "person",
-    "person_groups": "self",
+    "person_groups": "self", "person_requests": "self",
     "group": "group", "balances": "group", "group_insights": "group",
     "group_activity": "group", "invite": "group", "preview": "group",
     "create_outing": "group", "list_saved_splits": "group", "create_saved_split": "group",
@@ -113,7 +114,7 @@ class ApiError(Exception):
 
 def create_app(db_path, dist_dir=DIST, *, service_url=None, demo=False, data_dir=None,
                scanner=None, inbox_through_app=False, public_demo=False, verifier=None,
-               web_config=None):
+               web_config=None, product=False):
     """service_url: the mock payment service settle-ups send to (None: Settle up
     answers 503). demo: allow the crash control (decision 55). data_dir: where
     each settle-up's run database, event file and log go (default: next to
@@ -125,7 +126,9 @@ def create_app(db_path, dist_dir=DIST, *, service_url=None, demo=False, data_dir
     "name"} (accounts.firebase_verifier, or a fake in tests); None is
     Viewing-as mode. Never together with a demo mode. web_config: accounts
     mode only, what /api/config tells the browser to start Firebase Auth with
-    (accounts.web_config; X2 part 2)."""
+    (accounts.web_config; X2 part 2). product: the P5 product server: no
+    scanning and a small request body limit, like the public demo, but with no
+    demo features (decision 178)."""
     dist_dir = Path(dist_dir)
     data_dir = Path(data_dir) if data_dir else Path(db_path).parent
     demo = demo or public_demo
@@ -135,13 +138,15 @@ def create_app(db_path, dist_dir=DIST, *, service_url=None, demo=False, data_dir
     app = Flask(__name__, static_folder=None)
     app.json.sort_keys = False
     store.init_db(db_path, seed_people=not accounts_mode)
-    if public_demo:
+    if public_demo or product:
         scanner = None   # photos from strangers never reach a scanner (decision 113)
         app.config["MAX_CONTENT_LENGTH"] = PUBLIC_DEMO_MAX_BODY
+        too_big = ("That request is too big for this demo." if public_demo
+                   else "That request is too big.")
 
         @app.errorhandler(413)
         def too_large(_error):
-            return jsonify(error="That request is too big for this demo."), 413
+            return jsonify(error=too_big), 413
     if not service_url or accounts_mode:
         inbox_url = None   # X2: no inbox in accounts mode
     elif inbox_through_app:
@@ -555,6 +560,37 @@ def create_app(db_path, dist_dir=DIST, *, service_url=None, demo=False, data_dir
                            "requests_sent_count": progress["requests_sent_count"],
                            "paid_count": progress["paid_count"],
                            "balance_cents": mine["balance_cents"]})
+        return jsonify(result)
+
+    @app.get("/api/people/<int:person_id>/requests")
+    def person_requests(person_id):
+        """P5 (decision 181): "Requests to you", the delivered payment requests
+        where this person is the payer (owes), across their groups, newest
+        settle-up first, then position. Seeded samples were never sent, so
+        they're left out. Delivered means the runner's step is COMPLETED, the
+        same source as the status page, so the app never reads the service's
+        database. Amounts are copied from the stored step: no money math."""
+        conn = db()
+        people = {p["id"]: p["name"] for p in store.list_people(conn)}
+        if person_id not in people:
+            raise ApiError("No such person", 404)
+        ids = {name: pid for pid, name in people.items()}
+        result = []
+        for group in store.groups_for_person(conn, person_id):
+            for row in store.group_settle_ups(conn, group["id"]):
+                if row["seeded"]:
+                    continue
+                marks = store.payment_marks(conn, row["id"])
+                for s in settleup.read_steps(data_dir / row["run_db"]):
+                    if s["payer"] != people[person_id] or s["status"] != "COMPLETED":
+                        continue
+                    result.append({
+                        "group": {"id": group["id"], "name": group["name"]},
+                        "payee": {"id": ids.get(s["payee"]), "name": s["payee"]},
+                        "amount_cents": s["amount_cents"], "settle_up_id": row["id"],
+                        "position": s["position"], "created_at": row["created_at"],
+                        "paid": s["position"] in marks})
+        result.sort(key=lambda r: (-r["settle_up_id"], r["position"]))
         return jsonify(result)
 
     @app.post("/api/groups/<int:group_id>/members")
@@ -1004,6 +1040,28 @@ def create_app(db_path, dist_dir=DIST, *, service_url=None, demo=False, data_dir
         if not start_runner(row):
             raise ApiError("This settle-up is already sending", 409)
         return jsonify(settle_up_view(conn, row)), 202
+
+    def resume_unfinished():
+        """P5 (decision 180): at startup, start the runner of every unfinished,
+        non-seeded settle-up, through the same start_runner as the Resume
+        button. Never armed with a crash. Returns [(settle_up_id, group_id)]."""
+        conn = store.connect(db_path)
+        started = []
+        try:
+            ids = [r["id"] for r in conn.execute(
+                "SELECT id FROM settle_ups WHERE completed_at IS NULL AND seeded = 0"
+                " ORDER BY id")]
+            for settle_up_id in ids:
+                row, running, _steps = refreshed(conn, store.get_settle_up(conn, settle_up_id))
+                if row["completed_at"] or running:
+                    continue
+                if start_runner(row):
+                    started.append((row["id"], row["group_id"]))
+        finally:
+            conn.close()
+        return started
+
+    app.resume_unfinished = resume_unfinished   # main() calls it at startup
 
     @app.put("/api/settle-ups/<int:settle_up_id>/payments/<int:position>/paid")
     def mark_paid(settle_up_id, position):
@@ -1672,10 +1730,24 @@ def main():
     parser.add_argument("--public-demo", action="store_true",
                         help="--demo for strangers (P4): a demo banner, no receipt scanning, a"
                              " small request size limit, served by waitress")
+    parser.add_argument("--product", action="store_true",
+                        help="the product server (P5): accounts mode is required, no demo"
+                             " features, no receipt scanning, a small request size limit,"
+                             " waitress, and unfinished settle-ups resume at start")
+    parser.add_argument("--resume-on-start", action="store_true",
+                        help="at start, resume every unfinished settle-up (--product implies it)")
     args = parser.parse_args()
+    if args.product:
+        for flag in ("demo", "demo_slow", "public_demo", "reset"):
+            if getattr(args, flag):
+                parser.error(f"--product can't be combined with --{flag.replace('_', '-')}:"
+                             " product data is never reset and has no demo features")
+        if not (os.environ.get(accounts.PROJECT_VAR) or "").strip():
+            parser.error(f"--product needs accounts mode: set {accounts.PROJECT_VAR},"
+                         " FIREBASE_API_KEY and FIREBASE_AUTH_DOMAIN")
     args.demo = args.demo or args.demo_slow or args.public_demo
     try:
-        scanner = None if args.public_demo else scanners.choose_scanner(os.environ)
+        scanner = None if (args.public_demo or args.product) else scanners.choose_scanner(os.environ)
     except ValueError as error:
         parser.error(str(error))
     # X2: accounts mode is on only with FIREBASE_PROJECT_ID and no demo mode.
@@ -1700,7 +1772,7 @@ def main():
                                 delay_ms=DEMO_SLOW_DELAY_MS if args.demo_slow else 0)
     app = create_app(args.db, service_url=service_url, demo=args.demo, data_dir=data_dir,
                      scanner=scanner, inbox_through_app=True, public_demo=args.public_demo,
-                     verifier=verifier, web_config=web_config)
+                     verifier=verifier, web_config=web_config, product=args.product)
     print(f"app:   http://{args.host}:{args.port}")
     if verifier:
         print(f"ACCOUNTS MODE: Firebase project {project}; every /api request needs a Firebase"
@@ -1718,13 +1790,19 @@ def main():
               f" app; service at {service_url}, log: {data_dir / 'service.log'})")
     if args.public_demo:
         print("PUBLIC DEMO: demo banner on, receipt scanning off, served by waitress")
+    if args.product:
+        print("PRODUCT MODE: real accounts, no demo features, receipt scanning off,"
+              " served by waitress, unfinished settle-ups resume at start")
+    if args.product or args.resume_on_start:
+        for settle_up_id, group_id in app.resume_unfinished():
+            print(f"AUTO-RESUME: settle-up {settle_up_id} (group {group_id})", flush=True)
     if args.demo:
         print("DEMO MODE: the settle-up screen offers a crash on payment K")
     if args.demo_slow:
         print(f"DEMO SLOW: the service answers {DEMO_SLOW_DELAY_MS} ms after recording each request."
               " While a settle-up sends, stop the runner from another terminal with:"
               "  pkill -9 -f runner.py")
-    if args.public_demo:
+    if args.public_demo or args.product:
         # A production server (P4): one process with threads, serving this same
         # app object, so there is still exactly one service (decision 80).
         # SIGTERM's sys.exit stops it cleanly and atexit stops the service.
