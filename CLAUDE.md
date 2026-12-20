@@ -67,8 +67,9 @@ Roadmap, per-milestone rules and the phase 1-4 history:
    stop, explain what was built and why, and report to the PM before starting the next.
 2. **Plan before code.** Before planning, grep `docs/decisions.md` for the area being
    changed. Propose files, data model, API endpoints, pages and tests first; the PM
-   approves the plan. Every plan and report lists the decision numbers it relies on or
-   changes.
+   approves the plan. A PM brief that sets a milestone's scope counts as that approval:
+   the builder plans within it, builds, and reports the plan with the work. Every plan
+   and report lists the decision numbers it relies on or changes.
 3. **Recording decisions.** A design decision not already in `docs/decisions.md` is
    appended there with the next number and status `AGENT-DECIDED`; the owner reviews
    these later and may overturn them. Existing `APPROVED` rows stay `APPROVED`. Present
