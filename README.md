@@ -124,6 +124,36 @@ Also in the app: editing and deleting open outings, Mark as paid, saved splits, 
 copy-to-group-chat summary, an activity feed, insights and awards, and receipt scanning
 on macOS.
 
+## Accounts (optional)
+
+Off by default: without configuration the app runs exactly as above, with the Viewing
+as picker. Accounts mode adds real accounts on the server, with
+[Firebase Authentication](https://firebase.google.com/docs/auth):
+
+- Every API request (except `GET /api/config`) needs `Authorization: Bearer <Firebase ID
+  token>`, verified on the server each time; anything else is 401.
+- You see only your own groups and the people in them. Someone else's group, outing or
+  settle-up answers the same 404 as one that doesn't exist.
+- After signing in, `POST /api/me {"name": ...}` picks the name your friends see. Friends
+  join a group through an invite link (`POST /api/groups/<id>/invites`, then
+  `POST /api/invites/<token>/accept`), valid for 7 days.
+- The `/inbox` page is off (it shows every group's requests).
+
+| Variable | What it does |
+|---|---|
+| `FIREBASE_PROJECT_ID` | Turns accounts mode on: tokens must come from this Firebase project |
+| `FIREBASE_AUTH_EMULATOR_HOST` | Optional, local runs only: accept tokens from the [Auth emulator](https://firebase.google.com/docs/emulator-suite/connect_auth) (for example `127.0.0.1:9099`). Never set it on a real server |
+
+```
+FIREBASE_PROJECT_ID=demo-tabby FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 python app.py
+```
+
+No service account or key is needed (verifying ID tokens uses Google's public
+certificates), and none is in the repo. Accounts mode is never on in `--demo`,
+`--demo-slow` or `--public-demo`; startup prints which mode is on. This is part 1, the
+server side; the browser's sign-in screen is part 2, so for now accounts mode is used
+through the API. Decisions 161-169.
+
 ## How exactly-once works
 
 ```mermaid
@@ -354,7 +384,8 @@ saved responses.
 - **Mock payments only.** The service stands in for something like Venmo. The app sends
   payment *requests*; it never moves money, and people mark requests paid themselves.
 - **Viewing as isn't login.** Anyone can pick any name. The membership check on changes
-  stops honest mistakes, not someone pretending to be a member. Real login is planned.
+  stops honest mistakes, not someone pretending to be a member. Real accounts are an
+  option on the server ([Accounts](#accounts-optional)); the browser sign-in comes next.
 - **Receipt scanning needs macOS** (Apple Vision, on your machine; the photo isn't
   saved). Elsewhere the button is hidden.
 - **At most 10 people** per group settle-up, because the exact fewest-payments search is
@@ -377,6 +408,7 @@ The full list is in [docs/limitations.md](docs/limitations.md).
 | [service.py](service.py) | Mock payment service: deduplicates by `Idempotency-Key`, read-only `/inbox` page, `--no-dedup` |
 | [app.py](app.py) | Flask JSON API; serves the built frontend; starts the service and a sender per settle-up |
 | [store.py](store.py) | The app database: schema, seed data, locking triggers |
+| [accounts.py](accounts.py) | Accounts mode: the switch and the Firebase ID token verifier |
 | [settleup.py](settleup.py) | Starts and watches sender subprocesses; reads each run's status |
 | `insights.py`, `summary.py`, `activity.py` | Group insights and awards, copy-to-group-chat text, the activity feed: pure functions |
 | `scan.py`, `scan_parser.py`, `scanners.py`, `scan_eval.py` | Receipt scanning (Apple Vision), its parser and checks, and the accuracy report |

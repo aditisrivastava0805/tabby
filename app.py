@@ -4,6 +4,7 @@
     python app.py --reset         # delete app.db, service.db and runs, reseed
     python app.py --demo          # also show the "crash on payment K" control
     python app.py --public-demo   # a public demo: banner, no scanning, waitress (P4)
+    FIREBASE_PROJECT_ID=... python app.py   # accounts mode: Firebase ID tokens (X2)
 
 `python app.py` also starts the mock payment service (service.py) as a
 subprocess, on port 8001 by default, and stops it on exit: one command runs
@@ -16,8 +17,10 @@ cents in and out.
 
 import argparse
 import atexit
+import hashlib
 import json
 import os
+import secrets
 import signal
 import socket
 import sqlite3
@@ -26,12 +29,13 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from datetime import date as Date
+from datetime import date as Date, datetime, timedelta, timezone
 from pathlib import Path
 
 from flask import Flask, g, jsonify, request, send_from_directory
 from werkzeug.exceptions import RequestEntityTooLarge
 
+import accounts
 import activity
 import insights
 import scan
@@ -61,6 +65,43 @@ TOTAL_ITEM_KEYS = {"name", "price_cents"}
 MAX_PHOTO_BYTES = 10 * 1024 * 1024
 PUBLIC_DEMO_MAX_BODY = 256 * 1024   # P4: a public demo takes no photos; outings are a few KB
 INBOX_TIMEOUT = 2                   # seconds; the inbox page refreshes every 2 s anyway
+INVITE_DAYS = 7                     # X2: an invite link works for a week
+NAME_MAX = 40
+
+# X2 part 1: what each route needs in accounts mode, by endpoint (the view
+# function's name). Checked before the view runs, so no body is read and
+# nothing is written for a caller who may not use the route. A route missing
+# from this table answers 500 in accounts mode (fail closed), and
+# tests/test_accounts.py fails on it.
+#   public       no sign-in (/api/config; the frontend's files)
+#   off          404 in accounts mode (the mock inbox shows every group)
+#   token        a verified Firebase ID token
+#   person       a token whose account has finished signing up (POST /api/me)
+#   self         person, and the URL's person_id is the caller
+#   group, outing, settle_up, saved_split, sample
+#                person, and a member of the group the URL names (through the
+#                outing, settle-up or saved split it names; sample: ?group_id=).
+#                Anything else, existing or not, is the same 404.
+ROUTE_ACCESS = {
+    "config": "public", "frontend": "public", "inbox": "off",
+    "me": "token", "create_me": "token", "people": "token", "groups": "token",
+    "samples": "token", "receipt_total": "token", "scan_available": "token",
+    "invite_info": "token",
+    "create_group": "person", "scan_receipt": "person", "accept_invite": "person",
+    "person_groups": "self",
+    "group": "group", "balances": "group", "group_insights": "group",
+    "group_activity": "group", "invite": "group", "preview": "group",
+    "create_outing": "group", "list_saved_splits": "group", "create_saved_split": "group",
+    "group_summary": "group", "create_settle_up": "group", "create_invite": "group",
+    "sample": "sample",
+    "get_outing": "outing", "outing_for_edit": "outing", "edit_outing": "outing",
+    "delete_outing": "outing",
+    "get_settle_up": "settle_up", "settle_up_summary_text": "settle_up", "resume": "settle_up",
+    "mark_paid": "settle_up", "unmark_paid": "settle_up",
+    "delete_saved_split": "saved_split",
+}
+NOT_FOUND = {"group": "No such group", "sample": "No such group", "outing": "No such outing",
+             "settle_up": "No such settle-up", "saved_split": "No such saved split"}
 
 
 class ApiError(Exception):
@@ -71,7 +112,7 @@ class ApiError(Exception):
 
 
 def create_app(db_path, dist_dir=DIST, *, service_url=None, demo=False, data_dir=None,
-               scanner=None, inbox_through_app=False, public_demo=False):
+               scanner=None, inbox_through_app=False, public_demo=False, verifier=None):
     """service_url: the mock payment service settle-ups send to (None: Settle up
     answers 503). demo: allow the crash control (decision 55). data_dir: where
     each settle-up's run database, event file and log go (default: next to
@@ -79,13 +120,18 @@ def create_app(db_path, dist_dir=DIST, *, service_url=None, demo=False, data_dir
     inbox_through_app: inbox links name the app's own /inbox proxy instead of
     the service's address (P4; `python app.py` always does). public_demo: the
     P4 public demo: a banner, no scanning, a small request body limit; implies
-    demo."""
+    demo. verifier: accounts mode (X2), a function token -> {"uid", "email",
+    "name"} (accounts.firebase_verifier, or a fake in tests); None is
+    Viewing-as mode. Never together with a demo mode."""
     dist_dir = Path(dist_dir)
     data_dir = Path(data_dir) if data_dir else Path(db_path).parent
+    demo = demo or public_demo
+    if verifier is not None and demo:
+        raise ValueError("accounts mode is off in demo modes")
+    accounts_mode = verifier is not None
     app = Flask(__name__, static_folder=None)
     app.json.sort_keys = False
-    store.init_db(db_path)
-    demo = demo or public_demo
+    store.init_db(db_path, seed_people=not accounts_mode)
     if public_demo:
         scanner = None   # photos from strangers never reach a scanner (decision 113)
         app.config["MAX_CONTENT_LENGTH"] = PUBLIC_DEMO_MAX_BODY
@@ -93,8 +139,8 @@ def create_app(db_path, dist_dir=DIST, *, service_url=None, demo=False, data_dir
         @app.errorhandler(413)
         def too_large(_error):
             return jsonify(error="That request is too big for this demo."), 413
-    if not service_url:
-        inbox_url = None
+    if not service_url or accounts_mode:
+        inbox_url = None   # X2: no inbox in accounts mode
     elif inbox_through_app:
         inbox_url = "/inbox"
     else:
@@ -222,6 +268,68 @@ def create_app(db_path, dist_dir=DIST, *, service_url=None, demo=False, data_dir
             g.db = store.connect(db_path)
         return g.db
 
+    @app.before_request
+    def authenticate():
+        """Accounts mode (X2): who is calling, and may they use this route.
+        Viewing-as mode: nothing here; X-Viewer-Id works as before."""
+        if not accounts_mode or request.endpoint is None:
+            return None   # an unmatched URL or method: the 404/405 handlers answer
+        g.accounts_mode = True
+        g.viewer = None
+        access = ROUTE_ACCESS.get(request.endpoint)
+        if request.endpoint == "frontend" and request.path.startswith("/api"):
+            access = "token"   # an unknown /api path: sign in first, then 404
+        if access is None:
+            return jsonify(error="This route isn't open in accounts mode."), 500
+        if access == "public":
+            return None
+        if access == "off":
+            return jsonify(error="Not found"), 404
+        token = accounts.bearer_token(request.headers.get("Authorization"))
+        unauthorized = {"WWW-Authenticate": "Bearer"}
+        if token is None:
+            return jsonify(error="Sign in first."), 401, unauthorized
+        try:
+            g.account = verifier(token)
+        except accounts.InvalidToken:
+            return (jsonify(error="Your sign-in isn't valid or has expired. Sign in again."),
+                    401, unauthorized)
+        except accounts.VerifierUnavailable:
+            return jsonify(error="Sign-ins can't be checked right now. Try again soon."), 503
+        conn = db()
+        person = store.person_for_uid(conn, g.account["uid"])
+        g.viewer = person and person["id"]
+        if access == "token":
+            return None
+        if g.viewer is None and access == "person":
+            return jsonify(error="Finish signing up first."), 403
+        args = request.view_args or {}
+        if access == "self":
+            if args["person_id"] != g.viewer:
+                return jsonify(error="No such person"), 404
+            return None
+        if access == "person":
+            return None
+        if access == "group":
+            access_group = args["group_id"]
+        elif access == "sample":
+            access_group = request.args.get("group_id", type=int)
+            if access_group is None:
+                return None   # the view answers 400 "group_id is required"
+        elif access == "outing":
+            row = store.outing_row(conn, args["outing_id"])
+            access_group = row and row["group_id"]
+        elif access == "settle_up":
+            row = store.get_settle_up(conn, args["settle_up_id"])
+            access_group = row and row["group_id"]
+        elif access == "saved_split":
+            row = store.saved_split(conn, args["saved_split_id"])
+            access_group = row["group_id"] if row else request.args.get("group_id", type=int)
+        if g.viewer is None or access_group is None \
+                or not store.is_member(conn, access_group, g.viewer):
+            return jsonify(error=NOT_FOUND[access]), 404
+        return None
+
     @app.teardown_appcontext
     def close_db(_error):
         conn = g.pop("db", None)
@@ -253,11 +361,108 @@ def create_app(db_path, dist_dir=DIST, *, service_url=None, demo=False, data_dir
 
     @app.get("/api/people")
     def people():
-        return jsonify(store.list_people(db()))
+        conn = db()
+        everyone = store.list_people(conn)
+        if accounts_mode:
+            # X2: the caller and the people they share a group with.
+            visible = store.visible_person_ids(conn, g.viewer) if g.viewer else set()
+            everyone = [p for p in everyone if p["id"] in visible]
+        return jsonify(everyone)
 
     @app.get("/api/groups")
     def groups():
-        return jsonify(store.list_groups(db()))
+        conn = db()
+        if accounts_mode:
+            return jsonify(store.groups_for_person(conn, g.viewer) if g.viewer else [])
+        return jsonify(store.list_groups(conn))
+
+    # --- accounts (X2 part 1; accounts mode only) ------------------------------
+
+    def accounts_only():
+        if not accounts_mode:
+            raise ApiError("Not found", 404)
+
+    @app.get("/api/me")
+    def me():
+        """The caller's person, or 404 until they finish signing up."""
+        accounts_only()
+        person = store.person_for_uid(db(), g.account["uid"])
+        if person is None:
+            return jsonify(error="Finish signing up: pick the name your friends will see.",
+                           suggested_name=g.account.get("name")), 404
+        return jsonify(person)
+
+    @app.post("/api/me")
+    def create_me():
+        """Finish signing up: make the caller's person, with the name friends
+        see. A repeat returns the same person (200) and ignores the name: names
+        are identities in a split, so renaming is not part of signing up."""
+        accounts_only()
+        body = json_body()
+        check_keys(body, {"name"}, set(), "me")
+        name = text(body["name"], "name")
+        if len(name) > NAME_MAX:
+            raise ApiError(f"Keep the name to {NAME_MAX} characters or fewer")
+        conn = db()
+        with store.transaction(conn):
+            person = store.person_for_uid(conn, g.account["uid"])
+            if person:
+                return jsonify(person), 200
+            if store.person_id(conn, name) is not None:
+                raise ApiError(f"Someone already uses the name {name}. Try adding an initial.",
+                               409)
+            store.insert_account_person(conn, name, g.account["uid"])
+        return jsonify(store.person_for_uid(conn, g.account["uid"])), 201
+
+    def live_invite(conn, token):
+        """The invite a link's token names, if it hasn't expired."""
+        found = store.invite_for_hash(conn, token_hash(token))
+        if found is None or datetime.fromisoformat(found["expires_at"]) <= \
+                datetime.now(timezone.utc):
+            raise ApiError("This invite link isn't valid or has expired.", 404)
+        return found
+
+    @app.post("/api/groups/<int:group_id>/invites")
+    def create_invite(group_id):
+        """A member makes a link anyone signed in can use to join, for a week.
+        Each call makes a new link; only its hash is stored."""
+        accounts_only()
+        conn = db()
+        viewer = require_member(conn, group_id)
+        token = secrets.token_urlsafe(32)
+        expires_at = (datetime.now(timezone.utc) + timedelta(days=INVITE_DAYS)) \
+            .isoformat(timespec="seconds")
+        with store.transaction(conn):
+            store.insert_invite(conn, group_id, token_hash(token), viewer, expires_at)
+        return jsonify({"token": token, "path": f"/join/{token}", "group_id": group_id,
+                        "expires_at": expires_at}), 201
+
+    @app.get("/api/invites/<token>")
+    def invite_info(token):
+        """What a link joins, so the page can ask "Join Sushi crew?"."""
+        accounts_only()
+        conn = db()
+        found = live_invite(conn, token)
+        group = store.get_group(conn, found["group_id"])
+        member = g.viewer is not None and store.is_member(conn, group["id"], g.viewer)
+        return jsonify({"group": group, "member_count": len(store.group_members(conn, group["id"])),
+                        "expires_at": found["expires_at"], "already_member": member})
+
+    @app.post("/api/invites/<token>/accept")
+    def accept_invite(token):
+        """Join the group. Accepting again changes nothing (200, joined false)."""
+        accounts_only()
+        conn = db()
+        viewer = require_viewer(conn)
+        with store.transaction(conn):
+            group_id = live_invite(conn, token)["group_id"]
+            joined = not store.is_member(conn, group_id, viewer)
+            if joined:
+                if len(store.group_members(conn, group_id)) >= MAX_MEMBERS:
+                    raise ApiError(f"This group is full ({MAX_MEMBERS} people).", 409)
+                store.add_members(conn, group_id, [viewer])
+                store.add_activity(conn, group_id, viewer, "member_added", person_id=viewer)
+        return jsonify({"joined": joined, "group": group_detail(conn, group_id)})
 
     @app.post("/api/groups")
     def create_group():
@@ -651,6 +856,8 @@ def create_app(db_path, dist_dir=DIST, *, service_url=None, demo=False, data_dir
         out = {"demo": demo, "inbox_url": inbox_url}
         if public_demo:
             out["public_demo"] = True   # the frontend shows the demo banner
+        if accounts_mode:
+            out["accounts"] = True      # X2: sign in with Firebase; no Viewing as
         return jsonify(out)
 
     # --- the inbox, through the app (P4) -------------------------------------
@@ -863,7 +1070,13 @@ def person_ids(conn, ids, where):
         raise ApiError(f"{where} must be a list of person ids")
     if len(set(ids)) != len(ids):
         raise ApiError(f"{where} lists someone twice")
-    unknown = sorted(set(ids) - store.existing_person_ids(conn, ids)) if ids else []
+    if accounts_on():
+        # X2: only people the caller shares a group with (and the caller);
+        # anyone else reads as unknown. Others join through an invite link.
+        known = store.visible_person_ids(conn, g.viewer) if g.viewer else set()
+    else:
+        known = store.existing_person_ids(conn, ids) if ids else set()
+    unknown = sorted(set(ids) - known)
     if unknown:
         raise ApiError(f"{where}: no person with id {', '.join(map(str, unknown))}")
     return ids
@@ -914,8 +1127,22 @@ def require_group(conn, group_id):
 VIEWER_HEADER = "X-Viewer-Id"
 
 
+def accounts_on():
+    """True while serving a request in accounts mode (X2)."""
+    return g.get("accounts_mode", False)
+
+
+def token_hash(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
 def require_viewer(conn):
-    """The viewer's person id from the header, or 403."""
+    """The viewer's person id from the header, or 403. Accounts mode: the
+    signed-in caller's person; X-Viewer-Id is ignored."""
+    if accounts_on():
+        if g.viewer is None:
+            raise ApiError("Finish signing up first.", 403)
+        return g.viewer
     raw = request.headers.get(VIEWER_HEADER, "")
     if not (raw.isascii() and raw.isdigit() and raw[0] != "0") \
             or not store.existing_person_ids(conn, [int(raw)]):
@@ -929,6 +1156,8 @@ def require_member(conn, group_id):
     require_group(conn, group_id)
     viewer = require_viewer(conn)
     if viewer not in {m["id"] for m in store.group_members(conn, group_id)}:
+        if accounts_on():   # authenticate() already said 404; never reveal the group
+            raise ApiError("No such group", 404)
         raise ApiError("You're not in this group. Switch Viewing as to a member to make changes.",
                        403)
     return viewer
@@ -1445,19 +1674,35 @@ def main():
         scanner = None if args.public_demo else scanners.choose_scanner(os.environ)
     except ValueError as error:
         parser.error(str(error))
+    # X2: accounts mode is on only with FIREBASE_PROJECT_ID and no demo mode.
+    project = accounts.project_from_env(os.environ, args.demo)
+    verifier = accounts.firebase_verifier(project) if project else None
     data_dir = Path(args.db).resolve().parent
     if args.reset:
         reset_data(data_dir)
-    store.init_db(args.db, reset=args.reset)
+    store.init_db(args.db, reset=args.reset, seed_people=verifier is None)
     if args.demo and seed_demo_history(args.db):
         print("DEMO: added the Roommates sample history (seeded, never sent)")
     service_url = start_service(data_dir, args.service_port,
                                 delay_ms=DEMO_SLOW_DELAY_MS if args.demo_slow else 0)
     app = create_app(args.db, service_url=service_url, demo=args.demo, data_dir=data_dir,
-                     scanner=scanner, inbox_through_app=True, public_demo=args.public_demo)
+                     scanner=scanner, inbox_through_app=True, public_demo=args.public_demo,
+                     verifier=verifier)
     print(f"app:   http://{args.host}:{args.port}")
-    print(f"inbox: http://{args.host}:{args.port}/inbox  (the service's own page, through the app;"
-          f" service at {service_url}, log: {data_dir / 'service.log'})")
+    if verifier:
+        print(f"ACCOUNTS MODE: Firebase project {project}; every /api request needs a Firebase"
+              " ID token. Viewing as and the /inbox page are off"
+              f" (service at {service_url}, log: {data_dir / 'service.log'})")
+        if os.environ.get(accounts.EMULATOR_VAR):
+            print(f"ACCOUNTS: using the Auth emulator at {os.environ[accounts.EMULATOR_VAR]}:"
+                  " unsigned emulator tokens are accepted. Never set"
+                  f" {accounts.EMULATOR_VAR} on a real server.")
+    else:
+        if os.environ.get(accounts.PROJECT_VAR):
+            print(f"{accounts.PROJECT_VAR} is ignored in demo modes")
+        print("VIEWING-AS MODE: no sign-in; the browser picks who you are (not authentication)")
+        print(f"inbox: http://{args.host}:{args.port}/inbox  (the service's own page, through the"
+              f" app; service at {service_url}, log: {data_dir / 'service.log'})")
     if args.public_demo:
         print("PUBLIC DEMO: demo banner on, receipt scanning off, served by waitress")
     if args.demo:

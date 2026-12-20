@@ -165,6 +165,18 @@ CREATE TABLE IF NOT EXISTS activity (
     CHECK (actor_id IS NOT NULL OR seeded = 1)
 ) STRICT;
 
+-- X2 part 1: an invite link to a group, for accounts mode. Only a hash of the
+-- link's random token is stored, so a copy of app.db holds no working link.
+-- A link can be used by any number of people until it expires.
+CREATE TABLE IF NOT EXISTS invites (
+    id         INTEGER PRIMARY KEY,
+    group_id   INTEGER NOT NULL REFERENCES groups(id),
+    token_hash TEXT NOT NULL UNIQUE,   -- sha256 hex of the token
+    created_by INTEGER NOT NULL REFERENCES people(id),
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+) STRICT;
+
 -- A log is never rewritten: the database refuses any change to a written entry.
 CREATE TRIGGER IF NOT EXISTS activity_no_update BEFORE UPDATE ON activity
     BEGIN SELECT RAISE(ABORT, 'activity is append-only'); END;
@@ -241,8 +253,10 @@ def transaction(conn):
     conn.execute("COMMIT")
 
 
-def init_db(path, reset=False):
-    """Create the database (and seed it) if it doesn't exist yet."""
+def init_db(path, reset=False, seed_people=True):
+    """Create the database (and seed it) if it doesn't exist yet.
+    seed_people=False (accounts mode, X2): a fresh database starts empty,
+    since nobody can sign in as a seeded person."""
     path = Path(path)
     if reset and path.exists():
         path.unlink()
@@ -253,7 +267,7 @@ def init_db(path, reset=False):
         conn.executescript(SCHEMA)
         conn.executescript(lock_triggers())
         add_missing_columns(conn)
-        if fresh:
+        if fresh and seed_people:
             seed(conn)
     finally:
         conn.close()
@@ -276,6 +290,14 @@ def add_missing_columns(conn):
         # Decision 126: soft delete. The row stays, so its Save client_key
         # still names it and a late retry can't re-create the outing.
         conn.execute("ALTER TABLE outings ADD COLUMN deleted_at TEXT")
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(people)")}
+    if "firebase_uid" not in columns:
+        # X2 part 1: the Firebase account a person belongs to; NULL for seeded
+        # and Viewing-as people. SQLite can't add a UNIQUE column, so the
+        # index below makes it unique (NULLs don't collide), old and new alike.
+        conn.execute("ALTER TABLE people ADD COLUMN firebase_uid TEXT")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS people_firebase_uid"
+                 " ON people (firebase_uid)")
 
 
 def seed(conn):
@@ -303,6 +325,43 @@ def existing_person_ids(conn, ids):
     marks = ",".join("?" * len(ids))
     rows = conn.execute(f"SELECT id FROM people WHERE id IN ({marks})", ids).fetchall()
     return {row["id"] for row in rows}
+
+
+def person_for_uid(conn, uid):
+    row = conn.execute("SELECT id, name FROM people WHERE firebase_uid = ?", (uid,)).fetchone()
+    return dict(row) if row else None
+
+
+def insert_account_person(conn, name, uid):
+    """Call inside a transaction."""
+    return conn.execute("INSERT INTO people (name, firebase_uid) VALUES (?, ?)",
+                        (name, uid)).lastrowid
+
+
+def visible_person_ids(conn, person_id):
+    """Accounts mode: this person and everyone who shares a group with them."""
+    rows = conn.execute(
+        "SELECT DISTINCT o.person_id FROM memberships m"
+        " JOIN memberships o ON o.group_id = m.group_id WHERE m.person_id = ?",
+        (person_id,)).fetchall()
+    return {row["person_id"] for row in rows} | {person_id}
+
+
+def is_member(conn, group_id, person_id):
+    return conn.execute("SELECT 1 FROM memberships WHERE group_id = ? AND person_id = ?",
+                        (group_id, person_id)).fetchone() is not None
+
+
+def insert_invite(conn, group_id, token_hash, created_by, expires_at):
+    """Call inside a transaction."""
+    conn.execute("INSERT INTO invites (group_id, token_hash, created_by, created_at, expires_at)"
+                 " VALUES (?, ?, ?, ?, ?)", (group_id, token_hash, created_by, now(), expires_at))
+
+
+def invite_for_hash(conn, token_hash):
+    row = conn.execute("SELECT group_id, expires_at FROM invites WHERE token_hash = ?",
+                       (token_hash,)).fetchone()
+    return dict(row) if row else None
 
 
 def insert_group(conn, name, member_ids):

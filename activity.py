@@ -35,5 +35,7 @@ def entry_text(entry, names):
             return f"{who} marked {amount} to {payee} as paid"
         return f"{who} marked {amount} from {payer} as paid"
     if kind == "member_added":
+        if entry["actor_id"] == entry["person_id"]:
+            return f"{who} joined the group"   # X2: accepted an invite link
         return f"{who} added {names[entry['person_id']]} to the group"
     raise ValueError(f"unknown activity kind: {kind}")
