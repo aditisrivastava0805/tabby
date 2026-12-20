@@ -1515,3 +1515,14 @@ no inbox, backs up every 20 s and keeps data across a restart; showcase is uncha
 
 pytest 586 passed + 10 deselected; `crash_grid.py` real 24/24; vitest 261; check:phone and
 e2e:accounts pass. Core files and fixtures untouched.
+
+## 2026-12-20: Docs, run locally
+
+**Built.** The owner chose to keep Tabby local for now (decision 186, APPROVED). The README's
+placeholder "after deploy" links now point to the local Quick start and the showcase's
+`docker run`; the Two modes and Accounts sections say how to try product mode with no
+Firebase project (`app.py --product` against the Auth emulator, on 127.0.0.1); the roadmap,
+CLAUDE.md and docs/limitations.md say deploying is optional and what local-only means (one
+computer for product mode, Wi-Fi only for Viewing as, nightly jobs only while running).
+Checked by hand: `--product` with the emulator starts, `/api/config` says accounts, an
+unsigned `/api/groups` is 401. pytest 586 passed + 10 deselected; no code changed. Commit: f9171f6.
