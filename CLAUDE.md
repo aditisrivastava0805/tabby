@@ -254,4 +254,4 @@ App (phase 2):
 - Never change a fixture to make a test pass. A mismatch is reported to the owner.
 - Every milestone ships with its tests. Run the full suite before proposing a commit.
 
-Current milestone: **S-E crash harness (portfolio/se-crash-harness, stacked on P3), done, awaiting PM audit.**
+Current milestone: **P4 live demo container (portfolio/p4-live-demo, stacked on P3 and S-E), code done, awaiting PM audit; deploying to a host is the owner's next step.**

@@ -101,3 +101,36 @@ jobs:
           name: phone-check-screenshots
           path: data/screenshots/
           if-no-files-found: ignore
+
+  docker:
+    name: live demo image (build and smoke test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Built here only; never pushed to any registry.
+      - run: docker build -t tabby-demo .
+      - run: docker run -d --name tabby-demo -p 8000:8000 tabby-demo
+      - name: Wait for the app
+        run: |
+          for i in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:8000/api/config && exit 0
+            sleep 1
+          done
+          docker logs tabby-demo
+          exit 1
+      - name: Smoke test
+        run: |
+          set -e
+          config="$(curl -fsS http://127.0.0.1:8000/api/config)"
+          echo "$config"
+          echo "$config" | grep -q '"public_demo":true'
+          echo "$config" | grep -q '"inbox_url":"/inbox"'
+          curl -fsS http://127.0.0.1:8000/api/scan | grep -q '"scanner":null'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/inbox)" = 200
+          curl -fsS http://127.0.0.1:8000/inbox | grep -q 'Dedup: ON'
+          curl -fsS http://127.0.0.1:8000/api/groups | grep -q '"Roommates"'
+          curl -fsS http://127.0.0.1:8000/ | grep -q '<div id="root">'
+      - if: always()
+        run: docker logs tabby-demo || true
+      - if: always()
+        run: docker stop tabby-demo && docker rm tabby-demo || true

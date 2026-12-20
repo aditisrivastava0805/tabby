@@ -62,7 +62,8 @@ python3.14 -m venv .venv
 
 Then open **http://127.0.0.1:8000**. That one command runs the Flask app on port 8000
 and the mock payment service (`service.py`) as a subprocess on port 8001; Ctrl-C stops
-both. Use whichever `python3.x` you have (3.12 or newer). On macOS, a plain `python3`
+both. The service listens only on `127.0.0.1`; its read-only inbox page is passed
+through the app at **http://127.0.0.1:8000/inbox**, so it opens from a phone too. Use whichever `python3.x` you have (3.12 or newer). On macOS, a plain `python3`
 may be the system's 3.9.
 
 Pick who you are (**Viewing as**: a demo picker for the seeded people, not a login),
@@ -76,6 +77,7 @@ click-by-click tour where every number can be checked against a fixture.
 | `--reset` | Deletes all app data, the service's inbox and every run, then reseeds |
 | `--port N` / `--service-port N` | App port (default 8000) / service port (default 8001; a free port if taken, printed at startup) |
 | `--host 0.0.0.0` | Listen on your network, to open the app from a phone |
+| `--public-demo` | `--demo` for strangers: a "data resets every night" banner, no receipt scanning, a 256 KB request limit, served by `waitress` instead of Flask's development server. The Docker image runs it (below) |
 
 Crash injection is off unless you pass `--demo`: without it, the app removes any
 `CRASH_AT` / `CRASH_ON_STEP` variables from the sender's environment.
@@ -88,6 +90,35 @@ Everything the app stores lives in `data/` (git-ignored):
 | `data/service.db` | The mock service's payment requests and idempotency keys |
 | `data/service.log` | The service's output, including its `REPLAY key=...` lines |
 | `data/runs/` | One sender database, event file and log per settle-up |
+
+## Run the live demo with Docker
+
+One image holds the app and the mock payment service, with the seeded demo data:
+
+```
+docker build -t tabby-demo .
+docker run --rm -p 8000:8000 tabby-demo
+```
+
+Open **http://localhost:8000**. A banner says it's a demo: data resets every night and
+payments are mock. Receipt scanning is hidden (it needs macOS); the "crash on payment
+K" control on the Approve screen is there, since it's the point of the demo. The inbox
+is at **/inbox**, through the app.
+
+The container runs [live_demo.py](live_demo.py), a small supervisor: it starts
+`app.py --public-demo --reset`, and every night at 04:00 UTC it stops the app cleanly
+(the app stops the service; it waits until no sender is left) and starts it again with
+`--reset`. Every start of the container is a fresh demo too. Settings, all optional:
+
+| Variable | Default | What it does |
+|---|---|---|
+| `PORT` | 8000 | The one port the app listens on (all addresses). Most container hosts set it |
+| `RESET_HOUR_UTC` | 4 | Hour of the nightly reset, in UTC |
+| `RESET_EVERY_SECONDS` | unset | Reset every N seconds instead (at least 5), to try the reset: `docker run --rm -p 8000:8000 -e RESET_EVERY_SECONDS=60 tabby-demo` |
+
+Any container host can run it: point it at the image, let it set `PORT`, and use
+`GET /api/config` as the health check (the image's own `HEALTHCHECK` does the same).
+There are no secrets to configure. CI builds the image and smoke-tests it on every push.
 
 Also in the app: editing and deleting open outings, Mark as paid, saved splits, a
 copy-to-group-chat summary, an activity feed, insights and awards, and receipt scanning
@@ -334,8 +365,6 @@ saved responses.
   them, which reopens the duplicate window).
 - **Items are split equally** among the people who shared them, and **names are
   identities**: two different people called Alex are one person.
-- **The inbox links don't open from a phone**: the service listens only on
-  `127.0.0.1`.
 
 The full list is in [docs/limitations.md](docs/limitations.md).
 
@@ -352,10 +381,11 @@ The full list is in [docs/limitations.md](docs/limitations.md).
 | `insights.py`, `summary.py`, `activity.py` | Group insights and awards, copy-to-group-chat text, the activity feed: pure functions |
 | `scan.py`, `scan_parser.py`, `scanners.py`, `scan_eval.py` | Receipt scanning (Apple Vision), its parser and checks, and the accuracy report |
 | [demo.sh](demo.sh) | The terminal demo with the negative control |
+| [live_demo.py](live_demo.py), [Dockerfile](Dockerfile) | The live demo: the supervisor with the nightly reset, and the container image |
 | [crash_grid.py](crash_grid.py) | Every crash point x every payment, against the real code and planted bugs |
 | [frontend/](frontend/) | React + Vite app; `frontend/dist` is the committed build; `scripts/` holds the phone check and the screenshot script |
 | [tests/](tests/) | pytest suite; [tests/fixtures/](tests/fixtures/) holds the hand-worked events and groups |
-| [.github/workflows/ci.yml](.github/workflows/ci.yml) | CI: pytest, the crash grid, vitest, the `frontend/dist` freshness check and the phone check |
+| [.github/workflows/ci.yml](.github/workflows/ci.yml) | CI: pytest, the crash grid, vitest, the `frontend/dist` freshness check, the phone check and the Docker image smoke test |
 | [examples/](examples/) | An example event file for `runner.py --event` |
 | [docs/](docs/) | The [engineering log](docs/engineering-log.md), the [roadmap](docs/process/roadmap.md), the numbered [decisions](docs/decisions.md), the [known limitations](docs/limitations.md), README images and debugging evidence |
 | [DEMO.md](DEMO.md), [DESIGN.md](DESIGN.md), [CLAUDE.md](CLAUDE.md) | The walkthrough, the design system, and the project's rules and invariants |
