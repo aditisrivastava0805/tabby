@@ -1298,3 +1298,36 @@ per-milestone list rewritten rather than left contradicting CLAUDE.md; README ga
 S8)" and keeps "decisions 138-141"; P2 not added to the roadmap's Done list (unmerged).
 
 pytest 476, vitest 231 (both unchanged); `check:phone` not run (no UI change).
+
+## 2026-12-19: P3 CI on GitHub Actions (`8ede17d`)
+
+**Built.** `.github/workflows/ci.yml`, on every pull request and every push to `main`,
+`permissions: contents: read`, no secrets, actions pinned to major versions. Three jobs on
+`ubuntu-latest`: pytest on Python 3.12 and 3.14 (`-rs`, so any skip is listed with its
+reason); vitest on Node 24 followed by `npm run build` and a check that `frontend/dist`
+is unchanged; and `npm run check:phone` with the runner image's Google Chrome, uploading
+the screenshots if it fails. README: the CI badge, a line in Tests, a Project layout row.
+Decisions 144-147 (AGENT-DECIDED). Branch rebased onto `origin/main` after PRs #10 and
+#11 merged, before the commit. No change to code, tests, fixtures or `frontend/dist`.
+
+**Linux, checked in Docker rather than reasoned about.** Docker Desktop was started for
+this; the tree was `git archive HEAD`, so git-ignored files like `scan_private/` were
+absent, as on a CI checkout.
+- python:3.12 (3.12.16, root): `476 passed`, 0 skipped. python:3.14 (3.14.11, as a
+  non-root user in a venv): `476 passed`.
+- No test needed a skip. The scanner tests use a fake scanner, recorded `vision.json`
+  replies and a monkeypatched `sys.platform`; `ocrmac` installs only on darwin through
+  its marker in requirements.txt, and `choose_scanner` returns None off a Mac. No
+  hard-coded `/opt/homebrew` or `/usr/local` paths in tests or app code.
+- node:24 (24.24.0): `npm ci`, vitest 231 passed, `npm run build` left
+  `git status --porcelain dist` empty. On the Mac two clean builds were byte-identical
+  (shasum of every file) and matched the committed dist. So the dist check went in.
+- check:phone: an amd64 python:3.12 container with google-chrome-stable 159 and Node 24
+  passed every phone and laptop page. So it got its own job. It needs `.venv` at the
+  repo root, because `phone-check.mjs` runs `.venv/bin/python`.
+- The workflow parses (PyYAML) and `actionlint` reports 0 errors.
+
+**Not verifiable before a push:** the real runner (x86_64 ubuntu image, its Chrome
+version and fonts); the badge shows "no status" until the workflow has run on `main`.
+
+pytest 476, vitest 231 (both unchanged on the Mac).
