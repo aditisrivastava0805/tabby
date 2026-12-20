@@ -1,6 +1,6 @@
 # Tabby
 
-**[Try Tabby](#)** (link after deploy) · **[See the crash-safety showcase](#)** (link after deploy)
+**[Run it locally](#quick-start)** · **[Run the crash-safety showcase in Docker](#run-the-live-demo-with-docker)**
 
 [![CI](https://github.com/aditisrivastava0805/tabby/actions/workflows/ci.yml/badge.svg)](https://github.com/aditisrivastava0805/tabby/actions/workflows/ci.yml)
 
@@ -107,6 +107,12 @@ One image, one codebase, two ways to run it, chosen by `TABBY_MODE`:
 | Where a friend sees a request | **Requests** in the top bar | The mock inbox |
 | Receipt scanning | Off (macOS only) | Off |
 
+Tabby isn't hosted anywhere: both modes run on your own machine. The showcase needs
+only Docker. Product mode in the container needs a real Firebase project, because the
+container listens on every address and the Auth emulator is refused there (decision
+174). To try product mode with no Firebase project, run it from source against the
+Auth emulator: see [Accounts](#accounts-optional).
+
 ```
 docker build -t tabby .
 
@@ -209,7 +215,10 @@ FIREBASE_PROJECT_ID=demo-tabby FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 .venv/
 ```
 
 Open http://127.0.0.1:8000, create an account with any email, or use Continue with
-Google (the emulator shows its own stand-in Google window).
+Google (the emulator shows its own stand-in Google window). Add `--product` to that
+command to run the full product server instead (waitress, no scanning, unfinished
+settle-ups resumed at start). To be several friends at once, use separate browser
+profiles or private windows: everything, invite links included, is on 127.0.0.1.
 
 **End to end:** `npm run e2e:accounts` in `frontend/` starts the emulator, the app (in
 accounts mode, a throwaway data folder) and Chrome, and walks three people through it:
@@ -456,6 +465,8 @@ saved responses.
 
 ## Limitations
 
+- **Not hosted.** Tabby runs on your machine (or phones on your Wi-Fi, in Viewing-as
+  modes); nobody can open it over the internet unless you deploy it yourself.
 - **Mock payments only.** The service stands in for something like Venmo. The app sends
   payment *requests*; it never moves money, and people mark requests paid themselves.
 - **Viewing as isn't login.** Anyone can pick any name. The membership check on changes

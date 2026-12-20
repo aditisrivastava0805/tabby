@@ -62,4 +62,11 @@ What Tabby doesn't handle, by design or for now. Documented here rather than fix
   that was sending is finished by auto-resume on the restart.
 - Restoring a backup is a manual step (stop, copy files over `data/`, start); see
   docs/operations.md. There is no restore button.
-
+- Tabby isn't hosted (decision 186). Viewing-as modes can be opened from phones on the
+  same Wi-Fi (`--host 0.0.0.0`), but no one can open it over the internet.
+- Product mode locally runs against the Auth emulator, which works only on 127.0.0.1
+  (decision 174): one computer. Several friends means several browser profiles or
+  private windows on it, and invite links point to 127.0.0.1. "Continue with Google"
+  shows the emulator's stand-in window; real Google sign-in needs a real Firebase project.
+- The nightly backup (product) and nightly reset (showcase) happen at 10:00 UTC only if
+  the app is running then. Auto-resume runs at every start.
