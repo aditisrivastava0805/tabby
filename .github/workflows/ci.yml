@@ -102,6 +102,45 @@ jobs:
           path: data/screenshots/
           if-no-files-found: ignore
 
+  e2e-accounts:
+    name: accounts mode end to end (Firebase Auth emulator, Chrome)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-accounts.txt
+      # e2e-accounts.mjs starts the app with .venv/bin/python; accounts mode needs firebase-admin.
+      - run: |
+          python -m venv .venv
+          .venv/bin/pip install -r requirements.txt -r requirements-accounts.txt
+      # The Auth emulator itself runs on Node; Java is set up explicitly as the brief asked,
+      # in case a later emulator (Firestore and others need Java 21+) is added.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      # demo-tabby: a "demo-" project id is emulator-only, no real Firebase project.
+      - run: npm run e2e:accounts
+        working-directory: frontend
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-accounts-screenshots
+          path: data/screenshots/
+          if-no-files-found: ignore
+
   docker:
     name: live demo image (build and smoke test)
     runs-on: ubuntu-latest

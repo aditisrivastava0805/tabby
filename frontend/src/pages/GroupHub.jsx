@@ -15,6 +15,7 @@ import Button from "../components/Button.jsx";
 import Card from "../components/Card.jsx";
 import ActivityPanel from "../components/ActivityPanel.jsx";
 import InsightsPanel from "../components/InsightsPanel.jsx";
+import InviteFriends from "../components/InviteFriends.jsx";
 import MarkPaid from "../components/MarkPaid.jsx";
 import Money from "../components/Money.jsx";
 import { EmptyState, ErrorMessage, Loading, Toast } from "../components/States.jsx";
@@ -28,7 +29,7 @@ import { balanceWords, isMember, paymentWords } from "../viewer.js";
 export default function GroupHub() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { viewerId } = useViewer();
+  const { viewerId, accounts } = useViewer();
   const [search, setSearch] = useSearchParams();
   const tab = tabFromSearch(search);
   // A tab mounts on its first visit and then stays (hidden), so going back to
@@ -94,6 +95,8 @@ export default function GroupHub() {
       <HubHeader g={g} b={b} viewerId={viewerId} member={member}
                  onSettle={() => navigate(`/groups/${g.id}/settle-up`)} />
       {!member && <NotMemberNote />}
+      {/* X2 part 2: in accounts mode friends join by link. */}
+      {accounts && member && <InviteFriends groupId={g.id} groupName={g.name} />}
       {b.unfinished_settle_up && <SettlingCard settleUp={b.unfinished_settle_up} member={member} />}
 
       {deleted && <Toast message={`Deleted ${deleted}`} onDone={() => {

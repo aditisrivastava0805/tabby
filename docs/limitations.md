@@ -22,12 +22,18 @@ What Tabby doesn't handle, by design or for now. Documented here rather than fix
   104) trusts the `X-Viewer-Id` header, so it stops honest mistakes, not someone who
   sends a member's id on purpose. Accounts mode (X2, `FIREBASE_PROJECT_ID`) checks a
   Firebase ID token instead.
-- Accounts mode (X2 part 1) is server-side only: the browser has no sign-in screen yet
-  (part 2), so today it is used through the API.
+- Accounts mode has run end to end only against the Firebase Auth emulator (CI's
+  `e2e-accounts` job). A real Firebase project, and deploying with accounts, are the
+  owner's steps (they need a Google account); until then real Google sign-in is untested.
+- Accounts mode offers Google and email/password only: no password reset, no email
+  verification, no account deletion, and an email account can't be linked to a Google
+  one with the same address.
 - Accounts mode doesn't check token revocation: a revoked or signed-out token keeps
   working until it expires (Firebase ID tokens last at most an hour).
 - Accounts mode with `FIREBASE_AUTH_EMULATOR_HOST` set accepts unsigned emulator tokens
-  for any uid. It is for local runs; never set it on a real server (startup warns).
+  for any uid. It is for local runs: the app refuses to start that way unless it listens
+  on a loopback address (decision 174), but anything else on the same machine can still
+  sign in as anyone.
 - Names are unique across the whole app (they are identities in a split), so signing
   up with a name someone else has is refused (409) and says that the name is in use.
 - Invite links can't be revoked before their 7 days are up; anyone holding one can join.

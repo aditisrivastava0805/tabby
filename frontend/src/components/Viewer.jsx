@@ -9,11 +9,16 @@ import Card from "./Card.jsx";
 import { PeoplePicker } from "./PersonChip.jsx";
 import { ErrorMessage, Loading } from "./States.jsx";
 
-const ViewerContext = createContext(null);
+// Accounts mode (X2 part 2) provides the same shape from Account.jsx, with
+// accounts: true and the signed-in person as the viewer.
+export const ViewerContext = createContext(null);
 
 /** Shown instead of Add outing, Settle up, Approve or Resume to someone who
- *  isn't in the group (decision 104). Reading stays open to everyone. */
+ *  isn't in the group (decision 104). Reading stays open to everyone. In
+ *  accounts mode a non-member gets the group's not-found page instead, so
+ *  there is no note to show. */
 export function NotMemberNote() {
+  if (useContext(ViewerContext)?.accounts) return null;
   return (
     <Card className="next-step">
       <p className="muted" role="note">👀 {NOT_MEMBER_NOTE}</p>
@@ -30,7 +35,7 @@ export function ViewerProvider({ children }) {
   }, []);
   // A remembered id that no longer exists (e.g. after --reset) counts as nobody.
   const viewer = people.data?.find((p) => p.id === viewerId) ?? null;
-  const value = { people, viewer, viewerId: viewer?.id ?? null, choose };
+  const value = { people, viewer, viewerId: viewer?.id ?? null, choose, accounts: false };
   return <ViewerContext.Provider value={value}>{children}</ViewerContext.Provider>;
 }
 

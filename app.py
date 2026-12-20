@@ -112,7 +112,8 @@ class ApiError(Exception):
 
 
 def create_app(db_path, dist_dir=DIST, *, service_url=None, demo=False, data_dir=None,
-               scanner=None, inbox_through_app=False, public_demo=False, verifier=None):
+               scanner=None, inbox_through_app=False, public_demo=False, verifier=None,
+               web_config=None):
     """service_url: the mock payment service settle-ups send to (None: Settle up
     answers 503). demo: allow the crash control (decision 55). data_dir: where
     each settle-up's run database, event file and log go (default: next to
@@ -122,7 +123,9 @@ def create_app(db_path, dist_dir=DIST, *, service_url=None, demo=False, data_dir
     P4 public demo: a banner, no scanning, a small request body limit; implies
     demo. verifier: accounts mode (X2), a function token -> {"uid", "email",
     "name"} (accounts.firebase_verifier, or a fake in tests); None is
-    Viewing-as mode. Never together with a demo mode."""
+    Viewing-as mode. Never together with a demo mode. web_config: accounts
+    mode only, what /api/config tells the browser to start Firebase Auth with
+    (accounts.web_config; X2 part 2)."""
     dist_dir = Path(dist_dir)
     data_dir = Path(data_dir) if data_dir else Path(db_path).parent
     demo = demo or public_demo
@@ -858,6 +861,7 @@ def create_app(db_path, dist_dir=DIST, *, service_url=None, demo=False, data_dir
             out["public_demo"] = True   # the frontend shows the demo banner
         if accounts_mode:
             out["accounts"] = True      # X2: sign in with Firebase; no Viewing as
+            out.update(web_config or {})   # X2 part 2: firebase, auth_emulator
         return jsonify(out)
 
     # --- the inbox, through the app (P4) -------------------------------------
@@ -1676,6 +1680,15 @@ def main():
         parser.error(str(error))
     # X2: accounts mode is on only with FIREBASE_PROJECT_ID and no demo mode.
     project = accounts.project_from_env(os.environ, args.demo)
+    web_config = None
+    if project:
+        refusal = accounts.emulator_refusal(os.environ, args.host)
+        if refusal:
+            parser.error(refusal)
+        try:
+            web_config = accounts.web_config(os.environ, project)
+        except ValueError as error:
+            parser.error(str(error))
     verifier = accounts.firebase_verifier(project) if project else None
     data_dir = Path(args.db).resolve().parent
     if args.reset:
@@ -1687,7 +1700,7 @@ def main():
                                 delay_ms=DEMO_SLOW_DELAY_MS if args.demo_slow else 0)
     app = create_app(args.db, service_url=service_url, demo=args.demo, data_dir=data_dir,
                      scanner=scanner, inbox_through_app=True, public_demo=args.public_demo,
-                     verifier=verifier)
+                     verifier=verifier, web_config=web_config)
     print(f"app:   http://{args.host}:{args.port}")
     if verifier:
         print(f"ACCOUNTS MODE: Firebase project {project}; every /api request needs a Firebase"

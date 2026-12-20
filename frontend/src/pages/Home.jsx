@@ -28,6 +28,7 @@ export default function Home() {
 
 function YourGroups({ viewer }) {
   const navigate = useNavigate();
+  const { accounts } = useViewer();
   const groups = useApi(`/people/${viewer.id}/groups`);
   const add = () => navigate("/outings/new");
 
@@ -42,7 +43,9 @@ function YourGroups({ viewer }) {
       {groups.error && <ErrorMessage message={groups.error} onRetry={groups.reload} />}
       {groups.data?.length === 0 && (
         <Card>
-          <EmptyState emoji="👋" text="You're not in any groups yet. Start an outing to make one!" />
+          <EmptyState emoji="👋" text={accounts
+            ? "You're not in any groups yet. Start an outing to make one, or open an invite link a friend sent you."
+            : "You're not in any groups yet. Start an outing to make one!"} />
         </Card>
       )}
       {groups.data?.map((g) => (
