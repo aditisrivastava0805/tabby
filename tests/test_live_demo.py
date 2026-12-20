@@ -179,7 +179,7 @@ def test_reset_every_overrides_the_hour():
 
 
 def test_settings_defaults_and_port():
-    assert live_demo.settings({}) == ("0.0.0.0", 8000, 8001, 4, None)
+    assert live_demo.settings({}) == ("0.0.0.0", 8000, 8001, 10, None)
     assert live_demo.settings({"PORT": "10000", "RESET_HOUR_UTC": "7"}) \
         == ("0.0.0.0", 10000, 8001, 7, None)
     assert live_demo.settings({"PORT": "8001"})[2] == 8002   # the service moves aside

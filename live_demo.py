@@ -19,7 +19,7 @@ group is gone: no runner, no service. Only then is the data deleted.
 Environment:
   PORT                 port to listen on (default 8000; most hosts set it)
   HOST                 address to bind (default 0.0.0.0)
-  RESET_HOUR_UTC       hour of the nightly reset, 0-23, in UTC (default 4)
+  RESET_HOUR_UTC       hour of the nightly reset, 0-23, in UTC (default 10: 2 AM Pacific, 5 AM Eastern)
   RESET_EVERY_SECONDS  reset every N seconds instead (testing the reset)
 """
 
@@ -48,7 +48,7 @@ def settings(env):
             sys.exit(f"{name} must be a whole number from {low} to {high}, not {raw!r}")
         return int(raw)
     port = number("PORT", 8000, 1, 65535)
-    reset_hour = number("RESET_HOUR_UTC", 4, 0, 23)
+    reset_hour = number("RESET_HOUR_UTC", 10, 0, 23)
     reset_every = number("RESET_EVERY_SECONDS", None, 5, 7 * 24 * 3600)
     service_port = 8001 if port != 8001 else 8002   # internal, 127.0.0.1 only
     return env.get("HOST", "0.0.0.0"), port, service_port, reset_hour, reset_every

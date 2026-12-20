@@ -106,14 +106,14 @@ K" control on the Approve screen is there, since it's the point of the demo. The
 is at **/inbox**, through the app.
 
 The container runs [live_demo.py](live_demo.py), a small supervisor: it starts
-`app.py --public-demo --reset`, and every night at 04:00 UTC it stops the app cleanly
+`app.py --public-demo --reset`, and every night at 10:00 UTC (2 AM Pacific) it stops the app cleanly
 (the app stops the service; it waits until no sender is left) and starts it again with
 `--reset`. Every start of the container is a fresh demo too. Settings, all optional:
 
 | Variable | Default | What it does |
 |---|---|---|
 | `PORT` | 8000 | The one port the app listens on (all addresses). Most container hosts set it |
-| `RESET_HOUR_UTC` | 4 | Hour of the nightly reset, in UTC |
+| `RESET_HOUR_UTC` | 10 | Hour of the nightly reset, in UTC |
 | `RESET_EVERY_SECONDS` | unset | Reset every N seconds instead (at least 5), to try the reset: `docker run --rm -p 8000:8000 -e RESET_EVERY_SECONDS=60 tabby-demo` |
 
 Any container host can run it: point it at the image, let it set `PORT`, and use

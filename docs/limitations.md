@@ -23,7 +23,7 @@ What Tabby doesn't handle, by design or for now. Documented here rather than fix
 - Insights spend adds up each outing's own shares, while the hub rounds once across
   the open outings (decision 50), so the two can differ by a cent for a person.
 - The live demo (P4, `live_demo.py`) is one container with its data inside it: anyone
-  who opens it shares one set of groups until the nightly reset (04:00 UTC by
+  who opens it shares one set of groups until the nightly reset (10:00 UTC by
   default), and a host that restarts the container resets it too. Nothing guards
   against a visitor deleting or editing what others made, beyond the 256 KB request
   limit and the 10-person cap. No rate limiting, no accounts (X2).
