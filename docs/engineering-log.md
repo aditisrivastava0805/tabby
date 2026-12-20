@@ -1203,3 +1203,98 @@ changed.
   - the owner's personal email on older commits' author lines
 
 pytest 476, vitest 231 (both unchanged); `npm run check:phone` passes.
+
+## 2026-12-18: P2 README for a stranger (`f3c694b`)
+
+**What was built.** The second portfolio milestone, on `portfolio/p2-readme` off
+`main`. Docs only, plus one script. No change to app behavior, `split.py`,
+`runner.py`, `service.py`, any test or fixture, or `frontend/dist`.
+- **The README, rewritten for two readers.**
+  - The top works in 30 seconds: a pitch, a hero screenshot of the group hub, and three
+    bullets (exactly-once requests, exact money, Approve safety).
+  - The rest is for an engineer: how exactly-once works, with the four crash windows,
+    why window C matters and why B and C look the same, and the negative control.
+    Then the money, with numbers copied from `sushi_dinner`, `group_two_outings` and
+    `greedy_loses`. Then tests, how it was built, limitations and the layout.
+  - Every proof claim names its test; all 22 test names were checked against
+    `pytest --collect-only`, and every link and anchor resolves.
+- **Screenshots.** `npm run screenshots` (`frontend/scripts/screenshots.mjs`) uses
+  helpers copied from phone-check and drives a throwaway `--demo` app on 8110/8111. It
+  covers adding the sushi outing through the real flow, the hub, Approve with a crash
+  on payment 3, the interrupted status page, Resume, and the service's inbox, plus two
+  phone shots. There are 8 PNGs, the largest 129 KB.
+- **A Mermaid diagram** with every label quoted.
+- **Sections moved.** Options became the Quick start table; the terminal demo moved
+  under "How exactly-once works"; Components became Project layout; Evidence became
+  the bug story; Scope changes was dropped (this log keeps it).
+- **DEMO.md fixes.** The Python line, the stale test counts (vitest said 205; it's
+  231), and the missing "as" in "marked $7.16 from Casey as paid".
+
+**Owner decisions.**
+- The Python version claim depends on a real 3.12 run.
+- Every Mermaid label is quoted.
+- Every screenshot is checked for paths and usernames.
+- "Over 140 numbered decisions".
+- The bug story says "caught before it shipped".
+- No GIF; the debug screenshots are linked, not embedded.
+
+**What the checks found.**
+- **Python 3.12 passes.** The tests ran on uv's standalone CPython 3.12.16 in the
+  scratchpad: 476 passed. So the README says "Python 3.12 or newer (tested on 3.12
+  and 3.14)", and the command stays `python3.14 -m venv .venv`.
+- **Both Homebrew Pythons on this Mac are broken.** `python@3.12` and `python@3.14`
+  can't import `pyexpat`: `Symbol not found: _XML_SetAllocTrackerActivationThreshold`
+  in `/usr/lib/libexpat.1.dylib`. So `ensurepip` fails and no venv made from them gets
+  pip. This Mac's install, not the project. The python.org 3.14.5 in `/usr/local/bin`
+  works, and the fresh-clone check used it.
+- **A plan claim corrected.** The plan said a plain `python3` here is Apple's 3.9.6.
+  It's actually `/usr/local/bin/python3`, 3.14.5; `/usr/bin/python3` (3.9.6) exists
+  but comes later on PATH. The README's "a plain `python3` may be the system's 3.9"
+  is still true of a Mac with only Apple's Python.
+- **Screenshots are clean.** No paths, usernames or temp folder names. The demo-mode
+  runner log is below the fold in every shot, and its lines contain no paths.
+
+**Fresh-clone check.** A clone of the local repo with the P2 files on top, set up
+outside any venv. `python3.14 -m venv .venv` and the pip install worked. `app.py`
+answered `/api/config` with `{"demo":false,"inbox_url":"http://127.0.0.1:8001/inbox"}`,
+`/` with 200 text/html, and `/inbox` with "Dedup: ON · No payment requests yet".
+Stopping it freed both ports. pytest gave 476 passed in 32.9 s.
+
+pytest 476, vitest 231 (both unchanged); `check:phone` not run (no UI change).
+
+## 2026-12-19: Trim CLAUDE.md (`d15664d`)
+
+**What changed.** Docs only, on `docs/trim-claude-md` off `portfolio/p2-readme` (P2
+also touches CLAUDE.md and isn't merged yet). No change to code, tests, fixtures or
+`frontend/dist`. CLAUDE.md is loaded on every request, so most of it moved out:
+- **`docs/decisions.md`** (40,002 bytes): the whole design decisions table, every row
+  unchanged. Checked by extracting the `|` lines of the old section
+  (`git show HEAD:CLAUDE.md`) and of the new file: `diff` empty, 145 lines each (header,
+  separator, decisions 1-143). The one-line "Status is PROVISIONAL until the owner
+  confirms" above the table became a three-status legend (APPROVED, AGENT-DECIDED,
+  PROVISIONAL).
+- **`docs/limitations.md`** (1,982 bytes): Known limitations verbatim (diff empty),
+  heading without "(document, do not fix)", plus a one-line intro.
+- **`docs/process/roadmap.md`** (5,276 to 9,793 bytes): the phase 1-4 milestone tables
+  verbatim (diff empty) as "History: phases 1-4"; its "How every milestone works"
+  rewritten for the builder/PM arrangement; the limitation link points at
+  limitations.md.
+- **CLAUDE.md** (58,909 to 14,456 bytes): intro, invariants, crash windows, testing
+  requirements and every other kept section are byte-identical. How to work and the
+  Branch rule were rewritten for the owner's 2026-12-19 decision: a builder session
+  builds, a project-manager session approves plans and audits; new decisions are
+  appended as AGENT-DECIDED; stop and report for core behavior changes, owner accounts
+  or money, history rewrites, merging into main and owner fixtures; new money logic
+  gets expected values worked out independently first; the builder commits, the PM
+  pushes and opens PRs, only the owner merges. Protect the core stays rule 10, so
+  limitations.md's "rule 10: ask first" still points at it.
+- **Links.** README (decisions and limitations links, docs/ row; CLAUDE.md row now says
+  "rules and invariants"), DESIGN.md ("decisions 138-141 in docs/decisions.md").
+  `runner.py` and `summary.py` comments still point at sections that stayed in CLAUDE.md.
+
+**Decisions made (agent, for the PM's audit).** Status legend wording; the roadmap's
+per-milestone list rewritten rather than left contradicting CLAUDE.md; README gains
+"The full list is in docs/limitations.md"; Design rule 9 drops "(S-D, ..., which did
+S8)" and keeps "decisions 138-141"; P2 not added to the roadmap's Done list (unmerged).
+
+pytest 476, vitest 231 (both unchanged); `check:phone` not run (no UI change).

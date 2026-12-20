@@ -7,7 +7,7 @@ The look and feel for Tabby, the bill splitter app. Every page follows this file
 Warm and playful, like a social app: friendly people-first screens, rounded shapes, soft color, small moments of delight. Money still has to read clearly and calmly; playful never means hard to trust.
 
 - Light mode only.
-- Laptop and phone: design at laptop/desktop width (content max width 720px, centered) and make every page work on a phone held at a restaurant table: no horizontal scroll, nothing clipped, 44px tap targets, the main action within thumb reach (pinned to the bottom on narrow screens). S-D did this (CLAUDE.md decisions 138-141).
+- Laptop and phone: design at laptop/desktop width (content max width 720px, centered) and make every page work on a phone held at a restaurant table: no horizontal scroll, nothing clipped, 44px tap targets, the main action within thumb reach (pinned to the bottom on narrow screens). S-D did this (decisions 138-141 in docs/decisions.md).
 
 ## Color
 

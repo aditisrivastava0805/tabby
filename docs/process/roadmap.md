@@ -1,16 +1,19 @@
 # Roadmap
 
-Read this together with [CLAUDE.md](../../CLAUDE.md). Its rules, invariants and decisions apply to every milestone here.
+Read this together with [CLAUDE.md](../../CLAUDE.md) (rules and invariants) and [decisions.md](../decisions.md) (numbered decisions). They apply to every milestone here.
 
 ## How every milestone works
 
-1. **One milestone at a time.** Branch off `main`, named `portfolio/<short-name>`, `stretch/<short-name>` or `docs/<short-name>`. Never commit to `main`.
-2. **Plan mode first.** Show the plan, any schema change, and the decisions that need the owner's call. Wait for approval before writing code.
-3. **Money or count logic needs an owner-written fixture.** The owner hand-works the expected numbers; put them in the plan so they can be checked before tests are written.
-4. **Bugs get a failing test first.** Show it failing on the old code, then fix.
-5. **Protect the core.** Don't change `split.py` results, `runner.py`, `service.py` or the idempotency/crash logic unless the milestone says so. All existing tests must pass unchanged.
-6. **Finish:** decisions in CLAUDE.md, rebuild and commit `frontend/dist` (and run `npm run check:phone`) for UI changes, update DEMO.md (the walkthrough) wherever behavior changed, commit, then a `Notes:` commit in `docs/engineering-log.md`. Report the new pytest and vitest counts.
-7. **Don't merge or push;** the owner pushes and merges PRs with merge commits.
+A builder session builds each milestone and a project-manager (PM) session audits it. The owner delegated plan approval and design decisions to the PM (2026-12-19); CLAUDE.md's How to work has the full rules.
+
+1. **One milestone at a time.** Branch off `main` (or off an unmerged branch the milestone builds on), named `portfolio/<short-name>`, `stretch/<short-name>` or `docs/<short-name>`. Never commit to `main`.
+2. **Plan first.** Grep [decisions.md](../decisions.md) for the area being changed. The plan lists the files, any schema change, and the decision numbers it relies on or changes; the PM approves it.
+3. **New decisions** are appended to decisions.md with the next number and status `AGENT-DECIDED`; the owner reviews them later and may overturn them.
+4. **Money or count logic needs expected values worked out independently of the code,** before the code is written, and flagged for the owner's review. Owner-written fixtures are never changed.
+5. **Bugs get a failing test first.** Show it failing on the old code, then fix.
+6. **Protect the core.** Don't change `split.py` results, `runner.py`, `service.py` or the idempotency/crash logic: stop and report instead. All existing tests must pass unchanged.
+7. **Finish:** new decisions in decisions.md, rebuild and commit `frontend/dist` (and run `npm run check:phone`) for UI changes, update DEMO.md (the walkthrough) wherever behavior changed, commit, then a `Notes:` commit in `docs/engineering-log.md`. Report the new pytest and vitest counts and the decision numbers used.
+8. **Push and merge.** The builder commits but never pushes. The PM pushes and opens the PR after its audit. Only the owner merges, with merge commits.
 
 ## Next, in order
 
@@ -18,7 +21,7 @@ Read this together with [CLAUDE.md](../../CLAUDE.md). Its rules, invariants and 
 2. **P2: README for a stranger.** What it is, why it's interesting, how to run it and its tests, in a few minutes of reading.
 3. **P3: CI.** GitHub Actions running pytest and vitest on every push and PR. The Apple Vision scanner tests skip on Linux.
 4. **S-E: crash harness.** Every crash point × every payment, resume each, run against planted bugs, and report which crash catches which bug.
-5. **P4: live demo.** One container with seeded data, reset nightly, with a demo banner and scanning hidden. The inbox is served through the Flask app as a read-only proxy to the local service, so it works from a phone and when deployed; the service keeps listening on 127.0.0.1 only. (Today the inbox links don't open from a phone: a known limitation in CLAUDE.md.)
+5. **P4: live demo.** One container with seeded data, reset nightly, with a demo banner and scanning hidden. The inbox is served through the Flask app as a read-only proxy to the local service, so it works from a phone and when deployed; the service keeps listening on 127.0.0.1 only. (Today the inbox links don't open from a phone: a [known limitation](../limitations.md).)
 6. **X2: Firebase login, last.** Replaces Viewing as and `X-Viewer-Id`; the Firebase Auth emulator locally, ID tokens checked on the server, no credentials in the repo; Viewing as stays as demo mode when Firebase isn't configured.
 
 ## Optional later
@@ -46,3 +49,47 @@ Merges on `main`'s history (`git log --merges --oneline main`):
 - cb684b4 (PR #6, `dev` into `main`): S-C above, and X3 receipt scanning with the free Apple Vision scanner (decisions 113-122). Python turns printed text into cents and flags anything that doesn't add up, never correcting it. Accuracy against the owner's labels: all money right 8/8, silently wrong 0/8.
 - 664d65e (PR #7): S-D group life. The activity feed (decisions 132-137), checked against `group_activity.json`, and phone polish (decisions 138-141, which did S8) with `npm run check:phone`.
 - 7ef6682 (PR #8): phone polish 2, fixes from the owner's real-phone test (decisions 142-143).
+
+## History: phases 1-4
+
+The original milestone plan, moved here from CLAUDE.md. Kept as a record; phase 4's X2 is still ahead (see Next, above).
+
+### Phase 1: core (complete)
+
+M1 mock service, M2 service pivot, M3 runner happy path, M4 crash injection and
+negative control, M5 split engine, M6 inbox page, M7 scripted demo and README. All
+complete on `main`. The pre-pivot state is tagged `pivot-bill-split`; the first commit
+is tagged `start`.
+
+### Phase 2: web app core (complete)
+
+Each milestone: plan, owner approval, build, tests, commit, notes commit.
+
+| # | Milestone | Done when |
+|---|---|---|
+| W1 | **App skeleton and add-outing flow, through review.** Flask API, `app.db`, seeded demo accounts, groups and memberships, outings with itemized and even-split receipts, the guided flow steps 1-5 (no sending), outing detail. Design tokens in place | The sushi fixture entered through the API gives exactly its expected shares; the flow works at laptop width and stays usable on a phone |
+| W2 | **Home, group hub and running balances.** "Viewing as" picker, home page with each group's net balance, group hub with members' balances across unsettled outings and the fewest-payments preview | The owner's hand-worked two-outing group fixture gives exactly the expected balances and payments |
+| W3 | **Approve, settle up, live status, resume, submission safety.** Settle-up runs `runner.py` against the mock service; status page; Resume; locking; `--demo` crash control | Crash mid-send, resume, and each friend gets exactly one request; a double-submitted Approve creates one settle-up; existing crash tests still pass |
+| W4 | **Polish and handoff.** Empty, loading and error states; animations and "All square" moment from `DESIGN.md`; README, `DEMO.md` (browser demo), the engineering log (`docs/engineering-log.md`, was NOTES.md); merge `web-app` into `main` | Fresh clone runs the app and tests from the README; the owner clicks through every page; merged |
+
+### Phase 3: stretch goals (after the core is merged)
+
+One at a time, each with its own plan and approval.
+
+| # | Feature | New logic to test |
+|---|---|---|
+| S1 | Mark as paid (built as S-A, decisions 106-112; it changes no balance, since settled outings are already out of balances) | `group_two_outings_paid.json`: 4 of 6 paid, then All square |
+| S3 | Option to charge gratuity on pre-discount prices. **Dropped** (would change `split.py`'s allocation, decision 15) | — |
+| S4 | Edit and delete outings before settle-up, with clear locking after (built in S-C, decisions 123-126) | Editing a locked outing is refused |
+| S5 | Activity feed per group (built in S-D, decisions 132-137) | Entry order and content (`group_activity.json`) |
+| S6 | Copy-to-group-chat summary (built in S-C, decisions 129-131) | Text matches the split |
+| S7 | Saved default splits (built in S-C as named people sets, decisions 127, 128) | Applying a saved split |
+| S8 | Phone polish: every screen checked and tuned at 375px (item rows, long names, pinned Back/Next, touch targets), per `DESIGN.md`'s mobile-first rules (built in S-D, decisions 138-141) | Screenshot walk-through at 375px with no horizontal scroll or clipped text (`npm run check:phone`) |
+
+### Phase 4: extra stretch
+
+| # | Feature | Catches |
+|---|---|---|
+| X1 | Group insights and awards on the group hub, with seeded Roommates history (decisions 96-103) | Every metric computed in Python and tested against hand-worked numbers (`group_two_outings`, `roommates_history`) |
+| X2 | Firebase login replacing "Viewing as" | No credentials in the repo; Firebase Auth emulator for local runs; Flask must verify ID tokens on every request; keep "Viewing as" as demo mode when Firebase isn't configured |
+| X3 | Receipt scanning | Needs OCR or a model; recorded replies so tests run offline; labeled receipts and a baseline to compare against |
