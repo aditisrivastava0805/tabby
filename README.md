@@ -1,5 +1,7 @@
 # Tabby
 
+[![CI](https://github.com/aditisrivastava0805/tabby/actions/workflows/ci.yml/badge.svg)](https://github.com/aditisrivastava0805/tabby/actions/workflows/ci.yml)
+
 **Split a group's bills to the cent, then send each friend exactly one payment request,
 even if the sender crashes halfway.**
 
@@ -254,6 +256,12 @@ your installed Google Chrome, and fails on sideways scrolling, anything cut off,
 tap target under 44 px. `.venv/bin/python scan_eval.py` scores receipt scanning against
 hand-labeled receipts.
 
+[CI](.github/workflows/ci.yml) runs pytest on Python 3.12 and 3.14, vitest, and
+`npm run check:phone` on Linux for every pull request and every push to `main`, and fails
+if `frontend/dist` doesn't match a fresh build. Nothing skips on Linux: the scanner
+tests use a fake scanner and recorded Apple Vision replies, so only real scanning needs
+a Mac.
+
 To change the frontend: `npm run dev` (http://localhost:5173, with `/api` going to Flask
 on 8000), then `npm run build`, and commit `frontend/dist` with the source change.
 
@@ -320,6 +328,7 @@ The full list is in [docs/limitations.md](docs/limitations.md).
 | [demo.sh](demo.sh) | The terminal demo with the negative control |
 | [frontend/](frontend/) | React + Vite app; `frontend/dist` is the committed build; `scripts/` holds the phone check and the screenshot script |
 | [tests/](tests/) | pytest suite; [tests/fixtures/](tests/fixtures/) holds the hand-worked events and groups |
+| [.github/workflows/ci.yml](.github/workflows/ci.yml) | CI: pytest, vitest, the `frontend/dist` freshness check and the phone check |
 | [examples/](examples/) | An example event file for `runner.py --event` |
 | [docs/](docs/) | The [engineering log](docs/engineering-log.md), the [roadmap](docs/process/roadmap.md), the numbered [decisions](docs/decisions.md), the [known limitations](docs/limitations.md), README images and debugging evidence |
 | [DEMO.md](DEMO.md), [DESIGN.md](DESIGN.md), [CLAUDE.md](CLAUDE.md) | The walkthrough, the design system, and the project's rules and invariants |
