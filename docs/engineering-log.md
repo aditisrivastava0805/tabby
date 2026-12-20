@@ -1417,3 +1417,41 @@ first real build.
 pytest 511 passed + 10 deselected (484 + 27 new in `tests/test_live_demo.py`); slow
 crash-grid tests 10 passed; `crash_grid.py` real 24/24, all six mutants caught. vitest 235
 (231 + 4). `npm run check:phone` passes, now including the public-demo walk.
+
+## 2026-12-19: X2 part 1, accounts on the server (c2bb001)
+
+**Built.** Accounts mode, server side only, on `portfolio/x2-auth-backend` (stacked on
+P4). It is on when `FIREBASE_PROJECT_ID` is set and no demo flag is given; otherwise the
+app is exactly as before (Viewing as, open reads, `/inbox`). `accounts.py` holds the
+switch and the verifier (firebase-admin 7.8.0, imported only in accounts mode). A
+`before_request` hook checks the Bearer token and then `app.ROUTE_ACCESS`, which
+classifies every endpoint; group-scoped routes resolve their group from the URL before
+the view runs, so a stranger's real id and an unknown id get the same 404 and body, and
+nothing is read from the body or written. `people.firebase_uid` (unique index, added on
+start), `POST/GET /api/me`, an `invites` table (only the token's hash) with create,
+look up and accept, "X joined the group" in the feed, filtered Home and people lists,
+and no inbox. Decisions 161-169, all AGENT-DECIDED.
+
+**Choices.** firebase-admin over google-auth: it verifies emulator tokens offline,
+which part 2's local runs need. It needs no service account for ID tokens, so the
+app gives it a credential with no key (without one it fails looking for Application
+Default Credentials). X-Viewer-Id is ignored, not rejected, in accounts mode. A route
+missing from the access table fails closed (500), and the route walker test fails on
+it. A fresh accounts-mode database isn't seeded; an older one keeps its seeded people,
+invisible and unclaimable (their names are taken).
+
+**Found while building.** firebase-admin doesn't check `exp` (or any time) on emulator
+tokens: an expired emulator token verified fine. `accounts.checked_claims` checks the
+expiry itself, with a test. The first walker run failed: its "any signed-in caller"
+probe accepted the real invite as Sam, the stranger, who then saw the group. That's
+correct behavior, so the walker now uses a separate caller for those routes.
+
+**Exactly once, signed in.** A member's Approve with the runner's environment armed for
+a window C crash on payment 3 (the demo control is off outside demo mode, so the test
+patches `settleup.runner_env` for the first start only), then Resume by another member:
+the service holds exactly the fixture's 6 payments, with a REPLAY. Four concurrent
+Approves with one key create one settle-up.
+
+pytest 536 passed + 10 deselected (511 + 25 new in `tests/test_accounts.py`); slow
+crash-grid tests 10 passed; `crash_grid.py` real 24/24, all six mutants caught; vitest 235
+unchanged (no frontend change). Core files and fixtures unchanged against `origin/main`.
