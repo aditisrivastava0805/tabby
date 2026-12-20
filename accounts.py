@@ -69,7 +69,11 @@ def firebase_verifier(project_id):
     Revocation is not checked (that needs a service account and a network call
     per request): a revoked token works until it expires, at most an hour.
     """
-    import firebase_admin
+    try:
+        import firebase_admin
+    except ImportError:
+        raise SystemExit("Accounts mode needs firebase-admin: "
+                         "pip install -r requirements-accounts.txt")
     import google.auth.credentials
     from firebase_admin import auth, credentials
 

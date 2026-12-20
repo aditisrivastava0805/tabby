@@ -144,8 +144,12 @@ as picker. Accounts mode adds real accounts on the server, with
 | `FIREBASE_PROJECT_ID` | Turns accounts mode on: tokens must come from this Firebase project |
 | `FIREBASE_AUTH_EMULATOR_HOST` | Optional, local runs only: accept tokens from the [Auth emulator](https://firebase.google.com/docs/emulator-suite/connect_auth) (for example `127.0.0.1:9099`). Never set it on a real server |
 
+Accounts mode needs one extra package, kept out of `requirements.txt` so the container
+and plain runs stay small (`requirements-dev.txt` includes it, for the tests):
+
 ```
-FIREBASE_PROJECT_ID=demo-tabby FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 python app.py
+.venv/bin/pip install -r requirements-accounts.txt
+FIREBASE_PROJECT_ID=demo-tabby FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 .venv/bin/python app.py
 ```
 
 No service account or key is needed (verifying ID tokens uses Google's public
