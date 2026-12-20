@@ -302,6 +302,15 @@ async function walk(browser, viewport) {
     await visit(`/settle-ups/${crashed}`, "status-interrupted");
     if (viewport.touch) await pinned("Resume", "status-interrupted");
 
+    // P5: Requests to you. Alex is owed, so his list is empty; Blair owes.
+    await visit("/requests", "requests-empty");
+    await page.evaluate(([key, value]) => localStorage.setItem(key, value),
+      [VIEWER_KEY, String(people.Blair)]);
+    await visit("/requests", "requests");
+    if (!await page.getByText("You owe", { exact: false }).first().isVisible()) {
+      problems.push(`${viewport.name} requests: Blair has no request row`);
+    }
+
     // Roommates, as Kai: sample history and its sample pills.
     await page.evaluate(([key, value]) => localStorage.setItem(key, value),
       [VIEWER_KEY, String(people.Kai)]);

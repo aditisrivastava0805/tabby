@@ -10,6 +10,7 @@ import Home from "./pages/Home.jsx";
 import EditOuting from "./pages/EditOuting.jsx";
 import Join from "./pages/Join.jsx";
 import NewOuting from "./pages/NewOuting.jsx";
+import Requests from "./pages/Requests.jsx";
 import OutingDetail from "./pages/OutingDetail.jsx";
 import SettleUp from "./pages/SettleUp.jsx";
 import SettleUpStatus from "./pages/SettleUpStatus.jsx";
@@ -44,7 +45,10 @@ function Shell({ right = null, children }) {
       <header className="app-bar">
         <div className="app-bar-inner row-between">
           <Link to="/" className="brand">Tabby</Link>
-          {right}
+          <div className="bar-right">
+            {right && <Link to="/requests" className="bar-link">Requests</Link>}
+            {right}
+          </div>
         </div>
       </header>
       <main className="page">{children}</main>
@@ -58,6 +62,7 @@ function Pages({ accounts = false }) {
       <Route path="/" element={<Home />} />
       <Route path="/groups/:id" element={<GroupHub />} />
       <Route path="/groups/:id/settle-up" element={<SettleUp />} />
+      <Route path="/requests" element={<Requests />} />
       <Route path="/settle-ups/:id" element={<SettleUpStatus />} />
       <Route path="/outings/new" element={<NewOuting />} />
       <Route path="/outings/:id" element={<OutingDetail />} />

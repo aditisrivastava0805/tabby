@@ -48,3 +48,18 @@ What Tabby doesn't handle, by design or for now. Documented here rather than fix
 - If the app process is hard-killed while a runner is sending, the runner child keeps
   going for a moment. After restarting the app, wait a few seconds before Resume (two
   runners on one run database is the "one runner per database" limit above).
+  The Docker image avoids this in both modes: `serve.py` (and `live_demo.py` behind
+  it) runs the app in its own process group and never starts a new app until the old
+  group (app, service, every runner) is gone, so product mode's auto-resume at start
+  can't race an orphan runner. Running `python app.py` by hand has no such guard.
+- Product mode (P5, decisions 177-185) has receipt scanning off: the default Apple
+  Vision backend is macOS-only, the container is Linux, and a paid API needs the
+  owner's account (decision 113).
+- Product backups are written to the same volume as the data (`data/backups`), so they
+  don't survive losing the volume. Copying them off the host is the host's job.
+- The product container restarts its app once a night for the cold backup (decision
+  182): about 10 seconds when requests fail and the page needs a refresh. A settle-up
+  that was sending is finished by auto-resume on the restart.
+- Restoring a backup is a manual step (stop, copy files over `data/`, start); see
+  docs/operations.md. There is no restore button.
+
